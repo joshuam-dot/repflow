@@ -102,7 +102,7 @@ function watchLive(e,i){
       (prefs.strongSets??={})[id]=Array(saved.length).fill(null).concat(next);
       storePrefs();sheet.close();$('#live-kg').value=entryLoad(e,next[0].kg);$('#live-reps').value=next[0].reps;
       $('#live-reps').dispatchEvent(new Event('input',{bubbles:true}));
-      $('.live-target').textContent='Adjusted · '+weightText(next[0].kg)+' × '+next[0].reps+' reps';btnStrong.remove();
+      $('.live-target').textContent='Adjusted · '+liveSetText(e,next[0].kg,next[0].reps);btnStrong.remove();
     };
   };
   $('[data-action=touch-lock]').onclick=()=>{

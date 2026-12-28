@@ -39,3 +39,5 @@
 #dialog .plan-item label.checkbox{align-items:center}
 #dialog .checklist summary{overflow-wrap:anywhere}
 .rf-light #dialog.floor-mode .stepper :is(button,input){color:#17191e}
+#dialog form>.previous-set{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 12px;font-size:13px;line-height:1.4;margin:0 0 5px;overflow-wrap:anywhere}
+#dialog form>.previous-set strong{font-size:14px;color:inherit}

@@ -107,7 +107,6 @@ function partnerTurn(e,done){
 }
 function setFloor(e,index,target){
   if(prefs.floorMode||quickTracking)dialog.classList.add('floor-mode','immersive');
-  if(pairFactor(e)===2&&target&&!target.side)$('#dialog .live-inputs').insertAdjacentHTML('beforebegin','<p class="hint">Target for both · '+entryLoad(e,target.kg)+' '+unit()+'</p>');
   if(prefs.swipe){
     let start;
     dialog.ontouchstart=ev=>{start=ev.touches.length===1&&!ev.target.closest('input,select,button,.saved-sets')?ev.touches[0]:null;};

@@ -71,6 +71,21 @@ function liveTop(e,index) {
     <p>${countText(e)}</p></div></div>
     ${!storageOK?'<p class="warning">Temporary log only. Export your lifts before closing.</p>':''}${restStrip()}`;
 }
+function liveSetText(e,kg,reps,assisted=false,method=null) {
+  const label=methodLabel(method);
+  if(method?.kind==='skip'||method?.kind==='sides')return label;
+  const load=assisted?displayLoad(kg)+' '+unit()+' assistance':
+    pairFactor(e)===2?entryLoad(e,kg)+' '+unit()+' combined':
+    weightText(kg)+(prefs.pairEntry?.[e.id]===1?' per hand':'');
+  return (label?label+' · ':'')+load+' × '+reps+' reps';
+}
+function previousSetLine(e,previous,n) {
+  if(!previous || n>=previous.weights.length || n>=previous.reps.length)return '';
+  const m=previous.methods?.[n],kg=previous.weights[n],reps=previous.reps[n];
+  if(m?.kind==='extra')return '';
+  const result=liveSetText(e,kg,reps,previous.loadMode==='assisted',m);
+  return '<p class="previous-set">Last time · W'+esc(String(previous.week))+' · Set '+(n+1)+'<strong>'+esc(result)+'</strong></p>';
+}
 function train(index) {
   const e=session()[index];
   if(!e || records(state,e.id,week()).current) return recap();
@@ -88,7 +103,8 @@ function train(index) {
     ${exerciseTools(e,true)}${exerciseHint(e)}
     ${milestoneLabel(e)}
     <div class="setheading"><h3>Set ${n+1} of ${e.sets}</h3><div class="set-dots" aria-hidden="true">${Array.from({length:e.sets},(_,j)=>'<i class="'+(j<n?'finished':j===n?'active':'')+'"></i>').join('')}</div></div>
-    ${target?`<p class="live-target">Target · ${target.assisted?displayLoad(target.kg)+' '+unit()+' assistance':weightText(target.kg)} × ${target.reps} reps${target.manual?" · check equipment":""}</p>`:''}
+    ${previousSetLine(e,previous,n)}
+    ${target?`<p class="live-target">Target · ${esc(liveSetText(e,target.kg,target.reps,target.assisted,target.side))}${target.manual?" · check equipment":""}</p>`:''}
     <div class="live-inputs">${stepInput('kg',(loadRule(e,week()).mode==='assisted'?'Assistance':eachLabel(e))+' ('+unit()+')',entryLoad(e,kg),entryLoad(e,2000),entryLoad(e,gearFor(e)?.step||e.step))}${stepInput('reps',e.name==='Dumbbell Lunges'?'Reps per leg':'Reps',reps,999,1)}</div>
     ${n?'<button type="button" class="textbutton" id="repeat-set">Copy last set</button>':''}${setControls(e,index)}${quickReps('live')}
     <p class="hint">Use 0 reps for a missed set. Enter added weight for bodyweight lifts, ${pairFactor(e)===2?'or both dumbbells combined.':'or weight per hand for dumbbells.'}</p>
