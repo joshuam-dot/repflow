@@ -1,0 +1,391 @@
+'use strict';
+const $ = selector => document.querySelector(selector);
+const esc = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+function icon(name, size = 18) {
+  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${glyphs[name]}</svg>`;
+}
+function btn(action, label, cls = '', title = '', disabled = false) {
+  return `<button type="button" data-action="${action}" class="${cls}" ${title ? `aria-label="${esc(title)}" title="${esc(title)}"` : ''} ${disabled ? 'disabled' : ''}>${label}</button>`;
+}
+const key = 'repflow.v1';
+const dialog = $('#dialog');
+const main = $('#main');
+let state = fresh(), page = 'workout', filter = '', toastTimeout, storageOK = true;
+try {
+  const saved = localStorage.getItem(key);
+  if (saved) state = validate(JSON.parse(saved));
+} catch { storageOK = false; }
+const split = () => state.split;
+const position = () => state.positions[split()];
+const week = () => position()[0];
+const day = () => position()[1];
+const session = (d = day(), w = week()) => workout(state, d, w);
+const nameOfDay = d => titles[d % 3] + (split() === 6 ? d < 3 ? ' A' : ' B' : '');
+const range = e => e.low === e.high ? e.low : e.low + '–' + e.high;
+const countText = e => `${e.sets} ${e.sets === 1 ? 'set' : 'sets'} <span>×</span> ${range(e)} reps${e.name === 'Dumbbell Lunges' ? ' each leg' : ''}`;
+const thumb = muscle => `<div role="img" aria-label="${muscles[muscle]}" class="thumb" style="background-position:${muscle % 3 * 50}% ${Math.floor(muscle / 3) * 50}%"></div>`;
+const weightText = kg => kg === 0 ? 'Bodyweight' : kg + ' kg';
+function summary(r) {
+  if (new Set(r.weights).size > 1) return r.weights.map((kg, i) => kg + ' × ' + r.reps[i]).join(' · ') + ' (kg × reps)';
+  return weightText(r.weights[0]) + ' · ' + (new Set(r.reps).size > 1 ? r.reps.join('/') : r.reps.length + ' × ' + r.reps[0]) + ' reps';
+}
+function toast(text) {
+  clearTimeout(toastTimeout);
+  $('#toast').textContent = text;
+  $('#toast').classList.add('show');
+  toastTimeout = setTimeout(() => $('#toast').classList.remove('show'), 2400);
+}
+function save(message) {
+  if (storageOK) {
+    try { localStorage.setItem(key, JSON.stringify(state)); }
+    catch { storageOK = false; }
+  }
+  dialog.close();
+  render();
+  if (message) toast(message);
+}
+function changePage(to) {
+  page = to;
+  filter = '';
+  dialog.close();
+  render();
+  window.scrollTo(0, 0);
+}
+function switches() {
+  return `<div class="toggle">${[3, 6].map(n => btn('split:'+n, n+'-day PPL', n === split() ? 'active' : '')).join('')}</div>`;
+}
+function weekNav() {
+  return `<div class="weeknav"><h2>${icon('calendar-days', 20)}Week ${week()}</h2><div>${btn('prev', icon('chevron-left'), 'icon', 'Previous week', week() === 1)}${btn('next', icon('chevron-right'), 'icon', 'Next week')}</div></div>`;
+}
+function completed(d) {
+  return session(d).filter(e => records(state, e.id, week()).current).length;
+}
+function schedule() {
+  return `<section class="panel schedule">${weekNav()}${switches()}<div class="days">${calendar[split()].map((d, i) => {
+    const rest = d === -1;
+    const active = day() === d;
+    const done = !rest && completed(d) === session(d).length;
+    const text = rest ? 'Rest' : nameOfDay(d);
+    const inner = `<small>${days[i]}</small><strong>${text}</strong>${rest ? icon('moon',16) : done ? icon('circle-check',18) : icon('chevron-right',17)}`;
+    return rest ? `<div class="rest">${inner}</div>` : btn('day:'+d, inner, (active?'active ':'') + (done?'done':''), days[i] + ' • ' + text);
+  }).join('')}</div></section>`;
+}
+function forecast() {
+  const items = session(day(), week()+1).map(e => {
+    const target = recommendation(e, records(state,e.id,week()+1).previous);
+    return target ? `<div class="target"><span>${esc(e.name)}</span><strong>${weightText(target.kg)}<small>${e.sets} × ${target.reps} reps</small></strong></div>` : '';
+  }).join('');
+  return `<section class="panel forecast ${items?'':'empty'}">
+    <div class="row"><h2>${icon('trending-up',21)}Next week</h2>${btn('rules',icon('info',17),'icon','How targets work')}</div>
+    ${items ? items + btn('next', 'View week '+(week()+1)+icon('arrow-right',16),'textbutton') :
+    `<p>Log your lifts to see next week’s recommended weights here.</p>
+    <svg class="curve" viewBox="0 0 340 78" preserveAspectRatio="none" aria-hidden="true">
+    <defs><linearGradient id="orange" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ff6629" stop-opacity=".25"/><stop offset="1" stop-color="#ff6629" stop-opacity="0"/></linearGradient></defs>
+    <path d="M0 68H340M0 43H340M0 18H340" stroke="#ffffff0b" stroke-dasharray="4 5"/>
+    <path d="M0 66L64 53L98 58L165 32L205 40L269 16L340 4V78H0Z" fill="url(#orange)"/>
+    <path d="M0 66L64 53L98 58L165 32L205 40L269 16" stroke="#ff692c" stroke-width="2.4" fill="none"/>
+    <path d="M269 16L340 4" stroke="#ff692c" stroke-width="2.4" stroke-dasharray="5 5"/>
+    <circle cx="269" cy="16" r="7" fill="#ff682c" opacity=".2"/><circle cx="269" cy="16" r="4" fill="#ff682c"/>
+    </svg>`}
+  </section>`;
+}
+function card(e, index) {
+  const {current, previous} = records(state,e.id,week());
+  const target = recommendation(e,previous);
+  const name = esc(e.name);
+  const details = current ? summary(current) : target ? weightText(target.kg) + ' · ' + e.sets+' × '+target.reps+' reps' : countText(e);
+  const buttons = current ? btn('log:'+index, icon('check',17)+'Logged', 'logged', 'Edit '+e.name) :
+    target ? btn('hit:'+index, icon('check',17)+'Hit it', 'log', 'Hit it • '+e.name) + btn('log:'+index, 'Missed', 'secondary miss','Enter actual result for '+e.name) :
+    btn('log:'+index, icon('plus',17)+'Log lift','log','Log lift • '+e.name);
+  return `<article class="lift ${e.from?'accessory':''} ${!current && target?'recommended':''}">
+    ${thumb(e.muscle)}<div class="details">
+    ${e.from ? '<small>Accessory</small>' : ''}<h3>${name}</h3>
+    <div class="prescription">${details}</div>
+    ${!current && target ? `<div class="reason">${target.why}</div>` : ''}
+    </div><div class="actions">${buttons}</div>
+    ${btn('more:'+index,icon('ellipsis-vertical',20),'icon more',e.name+' options')}</article>`;
+}
+function dashboard() {
+  const exercises = session(), done = completed(day()), total = exercises.length;
+  const type = day()%3, label = titles[type];
+  const sets = exercises.reduce((s,e) => s+e.sets,0);
+  return `<div class="layout">
+    ${schedule()}
+    <div class="work">
+      <section class="hero ${label.toLowerCase()}">
+        <div class="kicker">Week ${week()} <i></i> Day ${day()+1}</div>
+        <h1>${label === 'Legs' ? 'Leg' : label} Day</h1>
+        <div class="groups">${groups[type].join('<b>•</b>')}</div>
+        <div class="stats">${icon('dumbbell',18)}${total} exercises <i></i> ${icon('layers',17)}${sets} sets</div>
+      </section>
+      <div class="row heading"><h2>Exercises</h2><div class="progress"><span><strong>${done}</strong> / ${total} complete</span><progress max="${total}" value="${done}"></progress></div></div>
+      <div class="lifts">${exercises.map(card).join('')}</div>
+      ${split()===3 && day()===2 && !exercises.some(e=>e.name==='Weighted Ab Crunch') ? btn('abs',icon('plus')+'Optional weighted ab crunch','optional') : ''}
+      ${btn('add',icon('plus')+'Add accessory','add')}
+      ${done===total ? btn('advance', 'Next workout '+icon('arrow-right'),'primary wide') : ''}
+    </div>
+    ${forecast()}
+  </div>`;
+}
+function program() {
+  return `<div class="sectiontitle"><h1>Program</h1>${switches()}</div>
+  <div class="row intro"><p>Push / Pull / Legs · Week ${week()} · ${split()===3?'Monday, Wednesday and Friday':'Monday through Saturday'}</p>${btn('rules','Progression guide '+icon('info',16),'textbutton')}</div>
+  <div class="programs">${plans[split()].map((plan,d) => `<section class="panel">
+    <small class="kicker">Day ${d+1} · ${days[calendar[split()].indexOf(d)]}</small><h2>${nameOfDay(d)}</h2>
+    ${session(d).map(e=>`<div class="target"><span>${esc(e.name)}</span><strong>${e.sets} × ${range(e)}</strong></div>`).join('')}
+    ${btn('day:'+d,'Open workout '+icon('arrow-right',16),'textbutton')}</section>`).join('')}</div>
+    <p class="source">Based on Wood Coaching’s <em>The Dysfunctional Lifters Handbook</em>, pp. 70–74. Each split keeps its own training log. Use the exercise menu to add accessories or choose a listed alternative.</p>`;
+}
+function progressPage() {
+  const entries = state.history.filter(r=>r.split===split()).sort((a,b)=>b.week-a.week || b.day-a.day || b.time-a.time);
+  const options = new Map(entries.map(r=>[r.id,r.name]));
+  if (!options.has(filter)) filter = '';
+  const rows = entries.filter(r=>!filter || r.id===filter);
+  const best = Math.max(0,...rows.flatMap(r=>r.weights));
+  return `<div class="sectiontitle"><h1>Progress</h1>${switches()}</div>
+    ${entries.length ? `<section class="panel history"><div class="row"><h2>Lift history</h2>
+    <select id="filter" aria-label="Filter by exercise"><option value="">All exercises</option>${[...options].map(([id,n])=>`<option value="${id}" ${id===filter?'selected':''}>${esc(n)} · Day ${+id.split('-')[1]+1}</option>`).join('')}</select></div>
+    <p>${rows.length} lifts · ${rows.reduce((s,r)=>s+r.reps.filter(Boolean).length,0)} sets completed ${filter?' · Heaviest load '+weightText(best):''}</p>
+    ${rows.map(r=>`<div class="historyrow">${thumb(r.muscle)}<div class="details"><h3>${esc(r.name)}</h3><p>Week ${r.week} · ${nameOfDay(r.day)} · ${new Date(r.time).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}</p></div><strong>${summary(r)}</strong></div>`).join('')}</section>` :
+    `<section class="panel welcome">${icon('chart-no-axes-combined',42)}<h2>Track your first lift</h2><p>Your weights, sets and reps will appear here after you log a lift.</p>${btn('workout','Open workout '+icon('arrow-right'),'primary')}</section>`}
+  `;
+}
+function render() {
+  $('#nav').innerHTML = [['workout','dumbbell','Workout'],['program','calendar-days','Program'],['progress','chart-no-axes-combined','Progress']].map(([id,i,n])=>btn(id,icon(i,18)+n,id===page?'active':'')).join('');
+  main.innerHTML = (storageOK?'':'<p class="warning">Browser storage unavailable. Changes are temporary. Export your log in Settings before closing.</p>') +
+    (page==='workout'?dashboard():page==='program'?program():progressPage());
+}
+function modal(title, body, onSave) {
+  dialog.innerHTML = `<div class="row modalhead"><h2 id="dialogTitle">${esc(title)}</h2>${btn('close',icon('x',21),'icon','Close')}</div>
+    <form>${body}<div id="error" role="alert"></div></form>`;
+  $('dialog form').onsubmit = event => {
+    event.preventDefault();
+    onSave?.(new FormData(event.target));
+  };
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+  const focus = $('dialog [autofocus]');
+  if (focus) {focus.focus(); focus.select?.();}
+}
+const submit = text => `<button type="submit" class="primary wide">${text}</button>`;
+function number(name, value, min=0, max=100, step=1, extra='') {
+  return `<input type="number" name="${name}" inputmode="${step===1?'numeric':'decimal'}" min="${min}" max="${max}" step="${step}" value="${value}" required ${extra}>`;
+}
+function logDialog(e) {
+  const {previous,current} = records(state,e.id,week());
+  const target = recommendation(e,previous);
+  const mixed = current && new Set(current.weights).size>1;
+  const count = target?.reps ?? e.low;
+  modal(e.name,`
+    <p>Week ${week()} · ${countText(e)}</p>
+    ${target?`<p class="tip">Target &nbsp; ${weightText(target.kg)} · ${e.sets} × ${target.reps} reps</p>`:''}
+    <label id="same">Weight (kg)${number('kg',current?.weights[0]??'',0,2000,.01,'placeholder="Enter actual weight" autofocus')}</label>
+    <label class="checkbox"><input type="checkbox" id="vary" ${mixed?'checked':''}> Different weights per set</label>
+    <div class="setlist">${Array.from({length:e.sets},(_,i)=>`<div class="setrow">
+      <span>Set ${i+1}</span>
+      <label class="vary">kg ${number('kg'+i,current?.weights[i]??'',0,2000,.01,'aria-label="Weight for set '+(i+1)+'"')}</label>
+      <div class="repcontrol"><span>Reps</span>
+        ${btn('less:'+i,icon('minus',16),'icon','Subtract one rep from set '+(i+1))}
+        ${number('rep'+i,current?.reps[i]??count,0,999,1,'aria-label="Reps for set '+(i+1)+'"')}
+        ${btn('moreRep:'+i,icon('plus',16),'icon','Add one rep to set '+(i+1))}
+      </div>
+    </div>`).join('')}</div>
+    <p class="hint">Enter 0 reps for a missed set. For bodyweight lifts, log only added weight. For dumbbells, use kg per hand.</p>
+    <label class="checkbox"><input type="checkbox" name="hold" ${current?.hold?'checked':''}> Repeat instead of increasing next week</label>
+    ${submit(current?'Update lift':'Save lift')}
+    ${current?btn('delete','Remove log','danger wide'):''}
+  `,data=>{
+    const weights = [], reps = [];
+    for(let i=0;i<e.sets;i++){
+      weights.push(Number(data.get($('#vary').checked?'kg'+i:'kg')));
+      reps.push(Number(data.get('rep'+i)));
+    }
+    logResult(state,e,day(),week(),weights,reps,data.has('hold'));
+    const next=recommendation(e,records(state,e.id,week()).current);
+    save('Week '+(week()+1)+' target · '+weightText(next.kg)+' · '+e.sets+' × '+next.reps+' reps');
+  });
+  function toggle() {
+    const varying = $('#vary').checked;
+    $('#same').hidden = varying;
+    const input = $('#same input');
+    input.disabled = varying;
+    document.querySelectorAll('.vary').forEach(l=>{
+      l.hidden=!varying;
+      l.firstElementChild.disabled=!varying;
+      if (varying && !l.firstElementChild.value) l.firstElementChild.value=input.value;
+    });
+  }
+  toggle();
+  $('#vary').onchange=toggle;
+  if (mixed) $('input[name="kg0"]').focus();
+  if (current) $('dialog [data-action="delete"]').onclick=()=>modal('Remove this log?',`<p>${esc(e.name)} · Week ${week()}. Future targets will be recalculated.</p>${submit('Remove log')}`,()=>{
+    state.history=state.history.filter(r=>r!==current);
+    save('Log removed');
+  });
+}
+function options(e, i) {
+  const r = records(state,e.id,week());
+  const next = recommendation(e,r.current||r.previous);
+  const canSwap = e.choices?.length>1;
+  modal(e.name,`
+    <p>${muscles[e.muscle]} · ${countText(e)}</p>
+    ${r.previous?`<p>Week ${r.previous.week} · ${summary(r.previous)}</p>`:''}
+    ${next?`<p class="tip">${r.current?'Next week':'Target'} · ${weightText(next.kg)} · ${e.sets} × ${next.reps} reps<br>${next.why}</p>`:''}
+    ${!e.from ? btn('add:'+i,icon('plus')+'Add accessory to this exercise','secondary wide') : btn('remove:'+i,icon('trash-2')+'Retire accessory','danger wide')}
+    ${canSwap?`<label>Exercise variation<select name="choice" ${r.current?'disabled':''}>${e.choices.map((n,j)=>`<option value="${j}" ${n===e.name?'selected':''}>${n}</option>`).join('')}</select></label>${r.current?'<p class="hint">This lift is logged. Change variations in a new week.</p>':''}`:''}
+    <label>Weight step (kg)${number('step',e.step,.01,50,.01)}</label>
+    <p class="hint">Use the smallest increase available for this lift. Each variation keeps separate targets.</p>${submit('Save settings')}
+  `,data=>{
+    state.steps[e.id]=Number(data.get('step'));
+    if (data.has('choice')) state.choices[e.slot+'@'+week()]=Number(data.get('choice'));
+    save('Exercise settings saved');
+  });
+}
+function accessory(parent, abs = false) {
+  const bases = session().filter(e=>!e.from);
+  modal('Add accessory',`
+    <label>Attach to<select name="slot" id="slot">${bases.map(e=>`<option value="${e.slot}" ${parent?.slot===e.slot?'selected':''}>${esc(e.name)}</option>`).join('')}</select></label>
+    <label>Exercise name<input name="name" maxlength="60" required placeholder="e.g. Cable fly" value="${abs?'Weighted Ab Crunch':''}" autofocus></label>
+    <label>Muscle group<select name="muscle" id="muscle">${muscles.map((m,i)=>`<option value="${i}" ${(abs?8:(parent??bases[0]).muscle)===i?'selected':''}>${m}</option>`).join('')}</select></label>
+    <div class="fields"><label>Sets${number('sets',3,1,10)}</label><label>Min reps${number('low',abs?15:10,1,999)}</label><label>Max reps${number('high',abs?15:12,1,999)}</label></div>
+    <label>Weight step (kg)${number('step',1,.01,50,.01)}</label>
+    <p class="hint">Appears on this workout from week ${week()} onwards.</p>${submit('Add accessory')}
+  `,data=>{
+    const name=data.get('name').trim(), slot=data.get('slot'), low=+data.get('low'), high=+data.get('high');
+    if(!name || low>high) return $('#error').textContent='Enter a name and a valid rep range.';
+    state.accessories.push({...exercise(name,+data.get('muscle'),low,high,+data.get('step'),+data.get('sets')),id:slot+'-a'+Date.now(),slot,from:week()});
+    save('Accessory added');
+  });
+  $('#slot').onchange=()=>$('#muscle').value=bases[$('#slot').selectedIndex].muscle;
+}
+function rules() {
+  modal('How targets work',`
+    <p>Log each working set. Your next target uses the latest earlier result for that exercise in this workout.</p>
+    <h3>Build reps, then weight</h3><p>If all sets reach the top of the range, add one weight step and restart at the lower end. Otherwise aim for one more rep than your lowest set, at the same weight.</p>
+    <h3>When a set falls short</h3><p>Below the minimum, the app drops one step. With different weights it uses the lightest load at the low end of the range.</p>
+    <h3>Adjust to your equipment</h3><p>Change the step under each lift’s menu. Increases above 10% of a nonzero load are held. For bodyweight movements, 0 means no added load.</p>
+    <p class="hint">Adapted from Wood Coaching, pp. 66–74. The exact steps, missed-set and mixed-weight rules are app defaults.</p>
+    ${btn('close','Got it','primary wide')}`);
+}
+function settings() {
+  modal('Settings',`${window.repflowSettings?.() ?? '<p>Kilograms (kg)</p><h3>Training split</h3>'}${switches()}
+    <p>Each split saves its own week, targets and accessory lifts. Adjust the weight step in each exercise’s menu.</p>
+    ${btn('rules',icon('info')+'How targets work','secondary wide')}
+    <h3 class="spaced">Your data</h3><p>Saved only in this browser on this device. Back up before switching browsers or clearing site data.</p>
+    ${btn('backup',icon('download')+'Export backup','secondary wide')}
+    ${btn('restore',icon('upload')+'Import backup','secondary wide')}
+    <input type="file" id="file" accept=".json" hidden>`);
+  $('#file').onchange = async event=>{
+    const file=event.target.files[0];
+    if(!file) return;
+    try {
+      const restored=validate(JSON.parse(await file.text()));
+      modal('Replace current data?',`<p>Restore ${restored.history.length} logged lifts and both plans from the backup? This replaces all current data.</p>${submit('Restore backup')}`,()=>{
+        state=restored; storageOK=true; filter=''; save('Backup restored');
+      });
+    } catch { $('#error').textContent='Choose a valid Repflow backup.'; }
+  };
+}
+function validate(data) {
+  const int = (v, min, max=1000000)=> Number.isInteger(v) && v>=min && v<=max;
+  const val = (v,min=0,max=2000)=> Number.isFinite(v) && v>=min && v<=max;
+  const okName = n=>typeof n==='string' && n.trim() && n.length<=60;
+  const slot = s=>/^[36]-[0-5]-[0-4]$/.test(s) && plans[s[0]][s[2]]?.[s[4]];
+  const id = s=>typeof s==='string' && /^[36]-[0-5]-[0-4]-([0-2]|a\d+)$/.test(s) && slot(s.slice(0,5));
+  if(data.version!==1 || ![3,6].includes(data.split) ||
+    ![3,6].every(n=>Array.isArray(data.positions[n]) && int(data.positions[n][0],1) && int(data.positions[n][1],0,n-1)) ||
+    !Object.entries(data.steps).every(([s,v])=>id(s) && val(v,.01,50)) ||
+    !Object.entries(data.choices).every(([s,v])=>/^[36]-\d-\d@\d+$/.test(s) && int(v,0,slot(s.slice(0,5)).alternatives.length)) ||
+    !data.accessories.every(e=>id(e.id) && e.id.startsWith(e.slot+'-a') && slot(e.slot) && okName(e.name) && int(e.muscle,0,8) && int(e.sets,1,10) && int(e.low,1,999) && int(e.high,e.low,999) && val(e.step,.01,50) && int(e.from,1) && (!e.until||int(e.until,e.from))) ||
+    !data.history.every(r=>id(r.id) && okName(r.name) && int(r.day,0,5) && int(r.week,1) && int(r.muscle,0,8) && Number.isFinite(r.time) && [3,6].includes(r.split) && int(r.weights.length,1,10) && r.weights.length===r.reps.length && r.weights.every(w=>val(w)) && r.reps.every(n=>int(n,0,999)))) throw Error('Invalid data');
+  return data;
+}
+
+let duration=90, remaining=90, deadline=0, timerUsed=false;
+function tick() {
+  if(deadline) {
+    remaining=Math.max(0,Math.ceil((deadline-Date.now())/1000));
+    if(!remaining) {
+      deadline=0;
+      toast('Rest complete');
+      navigator.vibrate?.(200);
+      if(dialog.open && $('#clock')) timerDialog();
+    }
+  }
+  const time = Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0');
+  if ($('#clock')) $('#clock').textContent=time;
+  const display=timerUsed?(remaining?time:'Done'):'Rest timer';
+  if($('#timer').textContent!==display) $('#timer').innerHTML=icon('timer',18)+'<span>'+display+'</span>';
+  $('#timer').classList.toggle('timing',timerUsed);
+}
+function timerDialog() {
+  modal('Rest timer',`<div id="clock"></div>
+  <div class="presets">${[60,90,120,180].map(n=>btn('duration:'+n,n+'s',duration===n?'active':'')).join('')}</div>
+  ${btn('run',icon(deadline?'pause':'play')+(deadline?'Pause':remaining===duration||!remaining?'Start':'Resume'),'primary wide')}
+  ${btn('reset',icon('rotate-ccw')+'Reset','secondary wide')}`);
+  tick();
+}
+document.addEventListener('click',event=>{
+  const button=event.target.closest('button[data-action]');
+  if(!button) return;
+  const [action,arg]=button.dataset.action.split(':');
+  $('#toast').classList.remove('show');
+  const i=Number(arg), e=session()[i];
+  switch(action) {
+    case 'less': return $('input[name="rep'+i+'"]').stepDown();
+    case 'moreRep': return $('input[name="rep'+i+'"]').stepUp();
+    case 'workout': case 'program': case 'progress': return changePage(action);
+    case 'close': return dialog.close();
+    case 'split':
+      state.split=i; filter=''; return save();
+    case 'next': case 'prev':
+      position()[0]=Math.max(1,week()+(action==='next'?1:-1)); save(); return window.scrollTo(0,0);
+    case 'advance':
+      if(day()===split()-1) position()[0]++;
+      position()[1]=(day()+1)%split(); save(); return window.scrollTo(0,0);
+    case 'day':
+      position()[1]=i; page='workout'; save(); return window.scrollTo(0,0);
+    case 'log': return logDialog(e);
+    case 'hit': {
+      const target=recommendation(e,records(state,e.id,week()).previous);
+      logResult(state,e,day(),week(),Array(e.sets).fill(target.kg),Array(e.sets).fill(target.reps));
+      return save('Target logged · Tap Logged to edit');
+    }
+    case 'more': return options(e,i);
+    case 'add': return accessory(e);
+    case 'abs': return accessory(session().find(x=>x.name==='Standing Calf Raise'),true);
+    case 'remove': {
+      const until=records(state,e.id,week()).current?week()+1:week();
+      return modal('Retire accessory?',`<p>Remove ${esc(e.name)} starting week ${until}? Saved lifts stay in Progress.</p>${submit('Retire accessory')}`,()=>{
+        state.accessories.find(a=>a.id===e.id).until=until;
+        save('Accessory retired');
+      });
+    }
+    case 'settings': return settings();
+    case 'rules': return rules();
+    case 'backup': {
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([JSON.stringify(state)],{type:'application/json'}));
+      a.download='repflow-'+new Date().toISOString().slice(0,10)+'.json';
+      a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);return;
+    }
+    case 'restore': return $('#file').click();
+    case 'timer': return timerDialog();
+    case 'duration': duration=i; // fall through to reset
+    case 'reset': deadline=0; remaining=duration; timerUsed=false; return timerDialog();
+    case 'run':
+      timerUsed=true;
+      deadline=deadline?0:Date.now()+(remaining||duration)*1000;
+      return timerDialog();
+  }
+});
+main.addEventListener('change',event=>{
+  if(event.target.id==='filter') { filter=event.target.value; render(); }
+});
+dialog.addEventListener('click',event=>{
+  if(event.target===dialog && !dialog.matches(':hover')) dialog.close();
+});
+$('header [data-action="settings"]').innerHTML=icon('settings',20);
+tick();
+setInterval(tick,500);
+render();

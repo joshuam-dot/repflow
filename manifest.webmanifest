@@ -1,0 +1,18 @@
+{
+  "name": "Repflow – Workout Tracker",
+  "short_name": "Repflow",
+  "description": "Log your Push, Pull and Legs workouts and see next week's targets offline.",
+  "id": "./",
+  "scope": "./",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0d0e10",
+  "theme_color": "#0d0e10",
+  "lang": "en",
+  "categories": ["fitness", "health"],
+  "icons": [
+    {"src":"icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},
+    {"src":"maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}
+  ]
+}

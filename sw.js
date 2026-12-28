@@ -1,0 +1,37 @@
+// build-pwa.js stamps each release and its explicit public file list.
+const VERSION = 'b4165ef16b3e5f8f';
+const FILES = ["index.html","app.js","style.css","model.js","icons.js","manifest.webmanifest","icon-192.png","icon-512.png","maskable-512.png","install.css","install.js","assets/anton.woff2","assets/inter.woff2","assets/push.webp","assets/pull.webp","assets/legs.webp","assets/muscle.webp"];
+const ROOT = new URL('./', self.location.href).href;
+const PREFIX = 'repflow:' + ROOT + ':';
+const CACHE = PREFIX + VERSION;
+const files = new Set(FILES.map(file=>new URL(file, ROOT).href));
+const home = new URL('index.html', ROOT).href;
+
+self.addEventListener('install', event => {
+  // An incomplete fetch leaves the previous version active.
+  event.waitUntil((async()=>{
+    const cache = await caches.open(CACHE);
+    await cache.addAll([...files].map(url => new Request(url, {cache:'reload', credentials:'same-origin', redirect:'error'})));
+  })());
+});
+self.addEventListener('activate', event => {
+  event.waitUntil((async()=>{
+    for (const key of await caches.keys()) {
+      if (key.startsWith(PREFIX) && key !== CACHE) await caches.delete(key);
+    }
+    await self.clients.claim();
+  })());
+});
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET' || !request.url.startsWith(ROOT)) return;
+  const url = new URL(request.url);
+  url.search = '';
+  const key = url.href === ROOT ? home : url.href;
+  if (!files.has(key)) return;
+  event.respondWith((async()=>{
+    const cache = await caches.open(CACHE);
+    const hit = await cache.match(key);
+    return hit || fetch(request);
+  })());
+});

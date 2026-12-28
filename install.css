@@ -1,0 +1,15 @@
+#pwa-banner{display:flex;align-items:center;gap:12px;border:1px solid #393538;background:#191a1e;border-radius:14px;padding:10px 12px;margin-top:16px}
+#pwa-banner img{border-radius:9px}
+#pwa-banner div{flex:1;min-width:0}
+#pwa-banner strong{font-size:15px;letter-spacing:-.3px}
+#pwa-banner [data-offline]{display:block;font-size:13px;margin-top:2px;color:#c7c7cd}
+#pwa-banner .icon{font-size:25px;font-weight:400}
+#pwa-banner .primary{min-height:40px}
+#pwa-banner:not([hidden])+main{padding-top:16px}
+@media(max-width:420px){
+  #pwa-banner{gap:8px;padding:9px}
+  #pwa-banner .icon{width:28px}
+  #pwa-banner .primary{padding-inline:12px}
+}
+@media(display-mode:standalone){#pwa-banner{display:none!important}}
+
