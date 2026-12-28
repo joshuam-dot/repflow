@@ -221,6 +221,7 @@
   async function operation(work) {
     if(busy) { $('#error').textContent='Backup in progress. Try again in a moment.';return; }
     busy=true;
+    paint();
     clearTimeout(timer);
     const form=$('dialog form');
     form.classList.add('working');

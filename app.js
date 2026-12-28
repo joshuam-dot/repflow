@@ -42,15 +42,18 @@ function toast(text, withUndo=false) {
     undoSnapshot=undefined;
   }, withUndo?5500:2400);
 }
-function save(message, snapshot) {
-  undoSnapshot=snapshot;
+function persistTraining() {
   if (storageOK) {
     try { localStorage.setItem(key, JSON.stringify(state)); }
     catch { storageOK = false; }
   }
+  window.repflowCloud?.changed();
+}
+function save(message, snapshot) {
+  undoSnapshot=snapshot;
+  persistTraining();
   dialog.close();
   render();
-  window.repflowCloud?.changed();
   if (message) toast(message,!!snapshot);
 }
 function changePage(to) {
@@ -100,10 +103,12 @@ function forecast() {
 }
 function card(e, index) {
   const {current, previous} = records(state,e.id,week());
+  const draft=draftSets(state,e,week());
   const target = recommendation(e,previous);
   const name = esc(e.name);
-  const details = current ? summary(current) : target ? weightText(target.kg) + ' · ' + e.sets+' × '+target.reps+' reps' : countText(e);
+  const details = current ? summary(current) : draft.length ? draft.length+' / '+e.sets+' sets saved' : target ? weightText(target.kg) + ' · ' + e.sets+' × '+target.reps+' reps' : countText(e);
   const buttons = current ? btn('log:'+index, icon('check',17)+'Logged', 'logged', 'Edit '+e.name) :
+    draft.length ? btn('train:'+index,icon('play',15)+'Resume','log','Resume '+e.name) :
     target ? btn('hit:'+index, icon('check',17)+'Hit it', 'log', 'Hit it • '+e.name) + btn('log:'+index, 'Missed', 'secondary miss','Enter actual result for '+e.name) :
     btn('log:'+index, icon('plus',17)+'Log lift','log','Log lift • '+e.name);
   return `<article class="lift ${e.from?'accessory':''} ${!current && target?'recommended':''}">
@@ -118,6 +123,7 @@ function dashboard() {
   const exercises = session(), done = completed(day()), total = exercises.length;
   const type = day()%3, label = titles[type];
   const sets = exercises.reduce((s,e) => s+e.sets,0);
+  const started=done||exercises.some(e=>draftSets(state,e,week()).length);
   return `<div class="layout">
     ${schedule()}
     <div class="work">
@@ -126,6 +132,7 @@ function dashboard() {
         <h1>${label === 'Legs' ? 'Leg' : label} Day</h1>
         <div class="groups">${groups[type].join('<b>•</b>')}</div>
         <div class="stats">${icon('dumbbell',18)}${total} exercises <i></i> ${icon('layers',17)}${sets} sets</div>
+        ${done===total ? btn('recap',icon('circle-check',17)+'Summary','start') : btn('train',icon('play',16)+(started?'Resume':'Start workout'),'start')}
       </section>
       <div class="row heading"><h2>Exercises</h2><div class="progress"><span><strong>${done}</strong> / ${total} complete</span><progress max="${total}" value="${done}"></progress></div></div>
       ${done && done<total ? btn('unfinished','Next up · '+esc(exercises.find(e=>!records(state,e.id,week()).current).name),'nextup') : ''}
@@ -151,11 +158,12 @@ function progressPage() {
   const options = new Map(entries.map(r=>[r.id,r.name]));
   if (!options.has(filter)) filter = '';
   const rows = entries.filter(r=>!filter || r.id===filter);
-  const best = Math.max(0,...rows.flatMap(r=>r.weights));
+  const stats=trainingStats(rows);
   return `<div class="sectiontitle"><h1>Progress</h1>${switches()}</div>
     ${entries.length ? `<section class="panel history"><div class="row"><h2>Lift history</h2>
     <select id="filter" aria-label="Filter by exercise"><option value="">All exercises</option>${[...options].map(([id,n])=>`<option value="${id}" ${id===filter?'selected':''}>${esc(n)} · Day ${+id.split('-')[1]+1}</option>`).join('')}</select></div>
-    <p>${rows.length} lifts · ${rows.reduce((s,r)=>s+r.reps.filter(Boolean).length,0)} sets completed ${filter?' · Heaviest load '+weightText(best):''}</p>
+    ${progressChart(stats,filter)}
+    <p>${rows.length} lifts · ${stats.sets} sets completed · ${stats.reps} reps</p>
     ${rows.map(r=>`<div class="historyrow">${thumb(r.muscle)}<div class="details"><h3>${esc(r.name)}</h3><p>Week ${r.week} · ${nameOfDay(r.day)} · ${new Date(r.time).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}</p></div><strong>${summary(r)}</strong></div>`).join('')}</section>` :
     `<section class="panel welcome">${icon('chart-no-axes-combined',42)}<h2>Track your first lift</h2><p>Your weights, sets and reps will appear here after you log a lift.</p>${btn('workout','Open workout '+icon('arrow-right'),'primary')}</section>`}
   `;
@@ -188,6 +196,7 @@ function logDialog(e) {
   const count = target?.reps ?? e.low;
   modal(e.name,`
     <p>Week ${week()} · ${countText(e)}</p>
+    ${!current?btn('train:'+session().findIndex(item=>item.id===e.id),icon('play',15)+'Track one set at a time','track-link'):''}
     ${target?`<p class="tip">Target &nbsp; ${weightText(target.kg)} · ${e.sets} × ${target.reps} reps</p>`:''}
     <label id="same">Weight (kg)${number('kg',current?.weights[0]??'',0,2000,.01,'placeholder="Enter actual weight" autofocus')}</label>
     <label class="checkbox"><input type="checkbox" id="vary" ${mixed?'checked':''}> Different weights per set</label>
@@ -250,9 +259,11 @@ function logDialog(e) {
 function options(e, i) {
   const r = records(state,e.id,week());
   const next = recommendation(e,r.current||r.previous);
-  const canSwap = e.choices?.length>1;
+  const canSwap = e.choices?.length>1 && !draftSets(state,e,week()).length;
   modal(e.name,`
     <p>${muscles[e.muscle]} · ${countText(e)}</p>
+    ${!r.current?btn('train:'+i,icon('play',15)+'Track one set at a time','track-link'):''}
+    ${state.history.some(item=>item.id===e.id)?btn('chart:'+i,icon('trending-up')+'View progress','textbutton wide'):''}
     ${r.previous?`<p>Week ${r.previous.week} · ${summary(r.previous)}</p>`:''}
     ${next?`<p class="tip">${r.current?'Next week':'Target'} · ${weightText(next.kg)} · ${e.sets} × ${next.reps} reps<br>${next.why}</p>`:''}
     ${!e.from ? btn('add:'+i,icon('plus')+'Add accessory to this exercise','secondary wide') : btn('remove:'+i,icon('trash-2')+'Retire accessory','danger wide')}
@@ -336,6 +347,16 @@ function validate(data) {
   clean.history=data.history.map(({id,name,muscle,day,week,split,weights,reps,hold,time})=>({
     id,name,muscle,day,week,split,weights,reps,hold:!!hold,time
   }));
+  for(const [key,sets] of Object.entries(data.drafts || {})) {
+    const [exerciseId,w,...extra]=key.split('@');
+    if(extra.length || !id(exerciseId) || !int(+w,1) || String(+w)!==w) throw Error('Invalid draft');
+    const exercise=workout({...clean,split:+exerciseId[0]},+exerciseId[2],+w).find(e=>e.id===exerciseId);
+    if(!exercise || records(clean,exerciseId,+w).current || !Array.isArray(sets) ||
+        !int(sets.length,1,exercise.sets-1) ||
+        sets.some(set=>!Array.isArray(set)||set.length!==2||!val(set[0])||!int(set[1],0,999))) throw Error('Invalid sets');
+    clean.drafts ??= {};
+    clean.drafts[key]=sets;
+  }
   return clean;
 }
 
@@ -345,7 +366,8 @@ function tick() {
     remaining=Math.max(0,Math.ceil((deadline-Date.now())/1000));
     if(!remaining) {
       deadline=0;
-      toast('Rest complete');
+      rememberTimer();
+      if(!dialog.open) toast('Rest complete');
       navigator.vibrate?.(200);
       if(dialog.open && $('#clock')) timerDialog();
     }
@@ -355,6 +377,7 @@ function tick() {
   const display=timerUsed?(remaining?time:'Done'):'Rest timer';
   if($('#timer').textContent!==display) $('#timer').innerHTML=icon('timer',18)+'<span>'+display+'</span>';
   $('#timer').classList.toggle('timing',timerUsed);
+  updateRest(time);
 }
 function timerDialog() {
   modal('Rest timer',`<div id="clock"></div>
@@ -371,6 +394,11 @@ document.addEventListener('click',event=>{
   $('#toast').replaceChildren();
   const i=Number(arg), e=session()[i];
   switch(action) {
+    case 'train': return train(Number.isInteger(i)?i:nextExercise());
+    case 'recap': return recap();
+    case 'chart': filter=e.id; page='progress'; dialog.close();render();return window.scrollTo(0,0);
+    case 'skip-rest': return skipRest();
+    case 'extend-rest': return addRest();
     case 'undo':
       if(undoSnapshot) {state=undoSnapshot; save('Change undone');}
       return;
@@ -405,6 +433,9 @@ document.addEventListener('click',event=>{
     case 'add': return accessory(e);
     case 'abs': return accessory(session().find(x=>x.name==='Standing Calf Raise'),true);
     case 'remove': {
+      if(Object.keys(state.drafts||{}).some(k=>k.startsWith(e.id+'@') && Number(k.split('@')[1])>=week())) {
+        return modal('Unfinished sets','<p>Finish or discard the saved sets for this accessory before retiring it.</p>'+btn('close','Got it','primary wide'));
+      }
       const until=records(state,e.id,week()).current?week()+1:week();
       return modal('Retire accessory?',`<p>Remove ${esc(e.name)} starting week ${until}? Saved lifts stay in Progress.</p>${submit('Retire accessory')}`,()=>{
         state.accessories.find(a=>a.id===e.id).until=until;
@@ -422,10 +453,11 @@ document.addEventListener('click',event=>{
     case 'restore': return $('#file').click();
     case 'timer': return timerDialog();
     case 'duration': duration=i; // fall through to reset
-    case 'reset': deadline=0; remaining=duration; timerUsed=false; return timerDialog();
+    case 'reset': skipRest();return timerDialog();
     case 'run':
       timerUsed=true;
       deadline=deadline?0:Date.now()+(remaining||duration)*1000;
+      rememberTimer();
       return timerDialog();
   }
 });
@@ -436,6 +468,7 @@ dialog.addEventListener('click',event=>{
   if(event.target===dialog && !dialog.matches(':hover')) dialog.close();
 });
 $('header [data-action="settings"]').innerHTML=icon('settings',20);
+restoreTimer();
 tick();
 setInterval(tick,500);
 render();

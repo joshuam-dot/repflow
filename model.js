@@ -77,6 +77,7 @@ function records(state, id, week) {
   return {previous, current};
 }
 function logResult(state, ex, day, week, weights, reps, hold = false) {
+  clearDraft(state,ex,week);
   // A variation chosen in an earlier week must never hide an existing log.
   if (ex.choices?.length > 1) state.choices[ex.slot+'@'+week] = ex.choices.indexOf(ex.name);
   const entry = {id: ex.id, name: ex.name, muscle: ex.muscle, day, week, split: state.split, weights, reps, hold, time: Date.now()};
@@ -84,5 +85,45 @@ function logResult(state, ex, day, week, weights, reps, hold = false) {
   if (pos < 0) state.history.push(entry);
   else state.history[pos] = entry;
 }
-if (typeof module !== 'undefined') module.exports = {plans, fresh, workout, logResult, recommendation, records, calendar};
+// Only finished lifts inform future targets. In-progress sets survive app restarts.
+function draftSets(state,ex,week) {
+  return state.drafts?.[ex.id+'@'+week] || [];
+}
+function clearDraft(state,ex,week) {
+  if (!state.drafts) return;
+  delete state.drafts[ex.id+'@'+week];
+  if (!Object.keys(state.drafts).length) delete state.drafts;
+}
+function trackSet(state,ex,day,week,kg,reps,hold=false) {
+  if (records(state,ex.id,week).current || !Number.isFinite(kg) || kg<0 || kg>2000 ||
+      !Number.isInteger(reps) || reps<0 || reps>999) throw Error('Invalid working set');
+  const sets=[...draftSets(state,ex,week),[kg,reps]];
+  if(sets.length===ex.sets) {
+    logResult(state,ex,day,week,sets.map(s=>s[0]),sets.map(s=>s[1]),hold);
+    return true;
+  }
+  if (ex.choices?.length>1) state.choices[ex.slot+'@'+week]=ex.choices.indexOf(ex.name);
+  state.drafts ??= {};
+  state.drafts[ex.id+'@'+week]=sets;
+  return false;
+}
+function trainingStats(rows) {
+  const weeks=new Map();
+  let best=null,sets=0,reps=0;
+  for (const row of rows) {
+    const point=weeks.get(row.week) || {week:row.week,sets:0,kg:0,reps:0};
+    row.reps.forEach((count,i)=>{
+      if (!count) return;
+      const kg=row.weights[i];
+      sets++; reps+=count;
+      point.sets++;
+      point.kg=Math.max(point.kg,kg);
+      point.reps=Math.max(point.reps,count);
+      if(!best || kg>best.kg || (kg===best.kg && count>best.reps)) best={kg,reps:count,week:row.week};
+    });
+    weeks.set(row.week,point);
+  }
+  return {sets,reps,best,points:[...weeks.values()].sort((a,b)=>a.week-b.week)};
+}
+if (typeof module !== 'undefined') module.exports = {plans, fresh, workout, logResult, recommendation, records, calendar, trackSet, draftSets, trainingStats};
 

@@ -1,0 +1,176 @@
+'use strict';
+
+// The clock is local to this device, even when training logs are backed up.
+const restKey='repflow.rest.v1';
+const restOptions=[60,90,120,180];
+let automaticRest=true;
+function rememberTimer() {
+  try { localStorage.setItem(restKey,JSON.stringify({duration,deadline,remaining,timerUsed,automaticRest})); }
+  catch { /* Clock still works until this page closes. */ }
+}
+function restoreTimer() {
+  try {
+    const saved=JSON.parse(localStorage.getItem(restKey));
+    if(!saved || !restOptions.includes(saved.duration)) return;
+    duration=saved.duration;
+    automaticRest=saved.automaticRest!==false;
+    deadline=Number.isFinite(saved.deadline)&&saved.deadline>Date.now()?saved.deadline:0;
+    timerUsed=!!deadline || (!saved.deadline && saved.timerUsed && saved.remaining>0);
+    remaining=timerUsed?saved.remaining:duration;
+  } catch { /* Keep the default timer. */ }
+}
+function skipRest() {
+  deadline=0; remaining=duration; timerUsed=false;
+  rememberTimer(); tick();
+}
+function startRest() {
+  if(!automaticRest) return;
+  remaining=duration; timerUsed=true; deadline=Date.now()+duration*1000;
+  rememberTimer(); tick();
+}
+function addRest() {
+  remaining+=15;
+  if(deadline) deadline+=15000;
+  rememberTimer(); tick();
+}
+function restStrip() {
+  return `<div id="rest-strip" hidden>
+    <div>${icon('timer',18)}<strong id="rest-time"></strong></div>
+    ${btn('extend-rest','+15s','','Add 15 seconds')}${btn('skip-rest','Skip')}
+  </div>`;
+}
+function updateRest(time) {
+  document.querySelector('header').classList.toggle('resting',timerUsed&&remaining>0);
+  const strip=$('#rest-strip');
+  if(!strip) return;
+  strip.hidden=!timerUsed;
+  $('#rest-time').textContent=remaining?(deadline?'Rest ':'Paused ')+time:'Rest complete';
+  strip.querySelector('[data-action="extend-rest"]').hidden=!remaining;
+  strip.querySelector('[data-action="skip-rest"]').textContent=remaining?'Skip':'Done';
+}
+function nextExercise() {
+  const list=session();
+  const partial=list.findIndex(e=>draftSets(state,e,week()).length);
+  return partial>=0?partial:list.findIndex(e=>!records(state,e.id,week()).current);
+}
+function stepInput(name,title,value,max,step) {
+  return `<div><label for="live-${name}">${title}</label><div class="stepper">
+    ${btn('decrease-'+name,icon('minus',17),'','Decrease '+title)}
+    ${number(name,value,0,max,name==='kg' ? 0.01 : 1,'id="live-'+name+'" placeholder="–" data-delta="'+step+'"')}
+    ${btn('increase-'+name,icon('plus',17),'','Increase '+title)}
+    </div></div>`;
+}
+function liveTop(e,index) {
+  return `<div class="live-top">${thumb(e.muscle)}<div>
+    <div class="kicker">${nameOfDay(day())} · ${index+1} of ${session().length}</div>
+    <p>${countText(e)}</p></div></div>
+    ${!storageOK?'<p class="warning">Temporary log only. Export your lifts before closing.</p>':''}${restStrip()}`;
+}
+function train(index) {
+  const e=session()[index];
+  if(!e || records(state,e.id,week()).current) return recap();
+  const {previous}=records(state,e.id,week());
+  const target=recommendation(e,previous);
+  const saved=draftSets(state,e,week());
+  const n=saved.length;
+  const final=n+1===e.sets;
+  const kg=saved.at(-1)?.[0] ?? target?.kg ?? '';
+  const reps=target?.reps ?? (saved.at(-1)?.[1] || e.low);
+  modal(e.name,`${liveTop(e,index)}
+    <div class="setheading"><h3>Set ${n+1} of ${e.sets}</h3><div class="set-dots" aria-hidden="true">${Array.from({length:e.sets},(_,j)=>'<i class="'+(j<n?'finished':j===n?'active':'')+'"></i>').join('')}</div></div>
+    ${target?`<p class="live-target">Target · ${weightText(target.kg)} × ${target.reps} reps</p>`:''}
+    <div class="live-inputs">${stepInput('kg','Weight (kg)',kg,2000,e.step)}${stepInput('reps',e.name==='Dumbbell Lunges'?'Reps per leg':'Reps',reps,999,1)}</div>
+    <p class="hint">Use 0 reps for a missed set. Enter added kg for bodyweight lifts, or kg per hand for dumbbells.</p>
+    ${final?'<label class="checkbox"><input type="checkbox" name="hold"> Repeat instead of increasing next week</label>':''}
+    ${submit(icon('check',19)+(final?'Save final set':'Save set '+(n+1)))}
+    <div class="restprefs"><label for="auto-rest">Rest after each set</label>
+      <select id="auto-rest"><option value="0">Off</option>${restOptions.map(t=>`<option value="${t}" ${automaticRest&&duration===t?'selected':''}>${t} sec</option>`).join('')}</select>
+    </div>
+    ${n?`<div class="saved-sets"><div class="row"><h3>Saved sets</h3>${btn('undo-set','Undo last','textbutton')}</div>
+    ${saved.map(([w,r],j)=>`<div class="row"><span>Set ${j+1}</span><strong>${weightText(w)} × ${r} reps</strong></div>`).join('')}
+    </div>`:''}
+    ${previous?`<p class="hint">Last time · ${summary(previous)}</p>`:''}
+  `,data=>{
+    const finished=trackSet(state,e,day(),week(),+data.get('kg'),+data.get('reps'),data.has('hold'));
+    persistTraining();render();
+    if(!finished || nextExercise()>=0) startRest(); else skipRest();
+    if(finished) liftComplete(index);
+    else train(index);
+  });
+  $('#auto-rest').onchange=event=>{
+    const seconds=+event.target.value;
+    automaticRest=!!seconds;
+    if(seconds) duration=seconds;
+    else skipRest();
+    if(!timerUsed) remaining=duration;
+    rememberTimer();
+  };
+  for(const button of dialog.querySelectorAll('.stepper button')) {
+    button.onclick=()=>{
+      const input=button.parentElement.querySelector('input');
+      const sign=button.dataset.action.startsWith('increase')?1:-1;
+      input.value=round(Math.max(0,Math.min(+input.max,+input.value+sign*Number(input.dataset.delta))));
+    };
+  }
+  for(const input of dialog.querySelectorAll('.stepper input')) input.onfocus=()=>input.select();
+  if(n) $('dialog [data-action="undo-set"]').onclick=()=>{
+    saved.pop();
+    if(!saved.length) clearDraft(state,e,week());
+    skipRest();persistTraining();render();train(index);
+  };
+  tick();
+}
+function liftComplete(index) {
+  const exercises=session();
+  const e=exercises[index];
+  const result=records(state,e.id,week()).current;
+  const next=nextExercise();
+  const target=recommendation(e,result);
+  modal('Lift saved',`${liveTop(e,index)}
+    <h3 class="spaced">${esc(e.name)}</h3><p>${summary(result)}</p>
+    <p class="tip">Week ${week()+1} · ${weightText(target.kg)} · ${e.sets} × ${target.reps} reps</p>
+    ${next<0?btn('recap','Workout summary','primary wide'):btn('train:'+next,'Next · '+esc(exercises[next].name),'primary wide')}
+    ${btn('log:'+index,'Edit saved lift','secondary wide')}`);
+  tick();
+}
+function recap() {
+  const list=session();
+  const rows=list.map(e=>records(state,e.id,week()).current).filter(Boolean);
+  const {sets,reps}=trainingStats(rows);
+  modal('Workout summary',`<p>Week ${week()} · ${nameOfDay(day())}</p>
+    <div class="recap">${[[rows.length,'Lifts'],[sets,'Sets'],[reps,'Reps']].map(([n,label])=>`<div><strong>${n}</strong>${label}</div>`).join('')}</div>
+    ${rows.map(r=>`<div class="target summary-line"><span>${esc(r.name)}</span><strong>${summary(r)}</strong></div>`).join('')}
+    ${rows.length===list.length?btn('advance','Next workout','primary wide'):btn('train','Resume','primary wide')}
+    ${btn('close','Back to workout','secondary wide')}`);
+}
+function progressChart(stats,exerciseId) {
+  const {points,best}=stats;
+  if(!best) return '';
+  const key=exerciseId?(best.kg>0?'kg':'reps'):'sets';
+  const title={kg:'Heaviest successful set',sets:'Completed sets',reps:'Best reps in a set'}[key];
+  const recent=points.slice(-8);
+  const peak=Math.max(1,...recent.map(p=>p[key]));
+  const unit=key==='kg'?'kg':key;
+  return `<section class="trend">
+    <div class="row"><h3>${title}</h3><span>${unit}</span></div>
+    <div class="bars">${recent.map((p,i)=>`<button type="button" class="bar-week ${i===recent.length-1?'chosen':''}" data-week="${p.week}" aria-pressed="${i===recent.length-1}" aria-label="Week ${p.week}, ${p[key]} ${unit}">
+      <strong>${p[key]}</strong><i style="height:${Math.max(2,p[key]/peak*86)}px"></i><span>W${p.week}</span>
+    </button>`).join('')}</div>
+    <p id="point-detail" aria-live="polite">${pointDetail(recent.at(-1),exerciseId)}</p>
+    ${exerciseId?`<p class="best">${icon('trophy',16)}Best · ${weightText(best.kg)} × ${best.reps} reps · W${best.week}</p>`:'<p class="hint">Choose an exercise above to see your personal best.</p>'}
+  </section>`;
+}
+function pointDetail(point,exerciseId) {
+  const result=exerciseId && state.history.find(r=>r.id===exerciseId&&r.week===point.week);
+  return 'Week '+point.week+' · '+(result?summary(result):point.sets+' completed sets');
+}
+document.addEventListener('click',event=>{
+  const bar=event.target.closest('.bar-week');
+  if(!bar) return;
+  document.querySelectorAll('.bar-week').forEach(el=>{
+    el.classList.toggle('chosen',el===bar);
+    el.setAttribute('aria-pressed',String(el===bar));
+  });
+  const rows=state.history.filter(r=>r.split===split()&&r.week===Number(bar.dataset.week)&&(!filter||r.id===filter));
+  $('#point-detail').textContent=pointDetail(trainingStats(rows).points[0],filter);
+});
