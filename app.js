@@ -29,20 +29,29 @@ function summary(r) {
   if (new Set(r.weights).size > 1) return r.weights.map((kg, i) => kg + ' × ' + r.reps[i]).join(' · ') + ' (kg × reps)';
   return weightText(r.weights[0]) + ' · ' + (new Set(r.reps).size > 1 ? r.reps.join('/') : r.reps.length + ' × ' + r.reps[0]) + ' reps';
 }
-function toast(text) {
+let undoSnapshot;
+function toast(text, withUndo=false) {
   clearTimeout(toastTimeout);
   $('#toast').textContent = text;
+  if (withUndo) $('#toast').insertAdjacentHTML('beforeend',btn('undo','Undo'));
+  $('#toast').classList.toggle('undoable',withUndo);
   $('#toast').classList.add('show');
-  toastTimeout = setTimeout(() => $('#toast').classList.remove('show'), 2400);
+  toastTimeout = setTimeout(() => {
+    $('#toast').classList.remove('show','undoable');
+    $('#toast').replaceChildren();
+    undoSnapshot=undefined;
+  }, withUndo?5500:2400);
 }
-function save(message) {
+function save(message, snapshot) {
+  undoSnapshot=snapshot;
   if (storageOK) {
     try { localStorage.setItem(key, JSON.stringify(state)); }
     catch { storageOK = false; }
   }
   dialog.close();
   render();
-  if (message) toast(message);
+  window.repflowCloud?.changed();
+  if (message) toast(message,!!snapshot);
 }
 function changePage(to) {
   page = to;
@@ -101,7 +110,7 @@ function card(e, index) {
     ${thumb(e.muscle)}<div class="details">
     ${e.from ? '<small>Accessory</small>' : ''}<h3>${name}</h3>
     <div class="prescription">${details}</div>
-    ${!current && target ? `<div class="reason">${target.why}</div>` : ''}
+    ${!current && target ? `<div class="reason">Last · ${summary(previous)}</div><div class="reason">${target.why}</div>` : ''}
     </div><div class="actions">${buttons}</div>
     ${btn('more:'+index,icon('ellipsis-vertical',20),'icon more',e.name+' options')}</article>`;
 }
@@ -119,6 +128,7 @@ function dashboard() {
         <div class="stats">${icon('dumbbell',18)}${total} exercises <i></i> ${icon('layers',17)}${sets} sets</div>
       </section>
       <div class="row heading"><h2>Exercises</h2><div class="progress"><span><strong>${done}</strong> / ${total} complete</span><progress max="${total}" value="${done}"></progress></div></div>
+      ${done && done<total ? btn('unfinished','Next up · '+esc(exercises.find(e=>!records(state,e.id,week()).current).name),'nextup') : ''}
       <div class="lifts">${exercises.map(card).join('')}</div>
       ${split()===3 && day()===2 && !exercises.some(e=>e.name==='Weighted Ab Crunch') ? btn('abs',icon('plus')+'Optional weighted ab crunch','optional') : ''}
       ${btn('add',icon('plus')+'Add accessory','add')}
@@ -200,9 +210,10 @@ function logDialog(e) {
       weights.push(Number(data.get($('#vary').checked?'kg'+i:'kg')));
       reps.push(Number(data.get('rep'+i)));
     }
+    const before=structuredClone(state);
     logResult(state,e,day(),week(),weights,reps,data.has('hold'));
     const next=recommendation(e,records(state,e.id,week()).current);
-    save('Week '+(week()+1)+' target · '+weightText(next.kg)+' · '+e.sets+' × '+next.reps+' reps');
+    save('Week '+(week()+1)+' target · '+weightText(next.kg)+' · '+e.sets+' × '+next.reps+' reps',before);
   });
   function toggle() {
     const varying = $('#vary').checked;
@@ -217,10 +228,23 @@ function logDialog(e) {
   }
   toggle();
   $('#vary').onchange=toggle;
+  if (previous && !current) {
+    $('#same').insertAdjacentHTML('beforebegin',btn('reuse','Use last result · '+summary(previous),'reuse'));
+    $('dialog [data-action="reuse"]').onclick=()=>{
+      $('#vary').checked=new Set(previous.weights).size>1;
+      $('#same input').value=previous.weights[0];
+      toggle();
+      previous.weights.forEach((kg,i)=>{
+        $('input[name="kg'+i+'"]').value=kg;
+        $('input[name="rep'+i+'"]').value=previous.reps[i];
+      });
+    };
+  }
   if (mixed) $('input[name="kg0"]').focus();
   if (current) $('dialog [data-action="delete"]').onclick=()=>modal('Remove this log?',`<p>${esc(e.name)} · Week ${week()}. Future targets will be recalculated.</p>${submit('Remove log')}`,()=>{
+    const before=structuredClone(state);
     state.history=state.history.filter(r=>r!==current);
-    save('Log removed');
+    save('Log removed',before);
   });
 }
 function options(e, i) {
@@ -271,7 +295,8 @@ function settings() {
   modal('Settings',`${window.repflowSettings?.() ?? '<p>Kilograms (kg)</p><h3>Training split</h3>'}${switches()}
     <p>Each split saves its own week, targets and accessory lifts. Adjust the weight step in each exercise’s menu.</p>
     ${btn('rules',icon('info')+'How targets work','secondary wide')}
-    <h3 class="spaced">Your data</h3><p>Saved only in this browser on this device. Back up before switching browsers or clearing site data.</p>
+    ${window.repflowCloud?.panel() || ''}
+    <h3 class="spaced">Local backup</h3><p>Export a copy of your workouts before switching browsers or clearing site data.</p>
     ${btn('backup',icon('download')+'Export backup','secondary wide')}
     ${btn('restore',icon('upload')+'Import backup','secondary wide')}
     <input type="file" id="file" accept=".json" hidden>`);
@@ -298,7 +323,20 @@ function validate(data) {
     !Object.entries(data.choices).every(([s,v])=>/^[36]-\d-\d@\d+$/.test(s) && int(v,0,slot(s.slice(0,5)).alternatives.length)) ||
     !data.accessories.every(e=>id(e.id) && e.id.startsWith(e.slot+'-a') && slot(e.slot) && okName(e.name) && int(e.muscle,0,8) && int(e.sets,1,10) && int(e.low,1,999) && int(e.high,e.low,999) && val(e.step,.01,50) && int(e.from,1) && (!e.until||int(e.until,e.from))) ||
     !data.history.every(r=>id(r.id) && okName(r.name) && int(r.day,0,5) && int(r.week,1) && int(r.muscle,0,8) && Number.isFinite(r.time) && [3,6].includes(r.split) && int(r.weights.length,1,10) && r.weights.length===r.reps.length && r.weights.every(w=>val(w)) && r.reps.every(n=>int(n,0,999)))) throw Error('Invalid data');
-  return data;
+  // Only the workout schema can cross the import and backup boundary.
+  const clean=fresh();
+  clean.split=data.split;
+  for(const n of [3,6]) clean.positions[n]=data.positions[n].slice(0,2);
+  clean.choices={...data.choices};
+  clean.steps={...data.steps};
+  clean.accessories=data.accessories.map(({id,slot,name,muscle,sets,low,high,step,from,until})=>{
+    if(typeof slot!=='string' || !id.startsWith(slot+'-a') || (until!=null && !int(until,from))) throw Error('Invalid accessory');
+    return {id,slot,name,muscle,sets,low,high,step,from,until};
+  });
+  clean.history=data.history.map(({id,name,muscle,day,week,split,weights,reps,hold,time})=>({
+    id,name,muscle,day,week,split,weights,reps,hold:!!hold,time
+  }));
+  return clean;
 }
 
 let duration=90, remaining=90, deadline=0, timerUsed=false;
@@ -329,9 +367,20 @@ document.addEventListener('click',event=>{
   const button=event.target.closest('button[data-action]');
   if(!button) return;
   const [action,arg]=button.dataset.action.split(':');
-  $('#toast').classList.remove('show');
+  $('#toast').classList.remove('show','undoable');
+  $('#toast').replaceChildren();
   const i=Number(arg), e=session()[i];
   switch(action) {
+    case 'undo':
+      if(undoSnapshot) {state=undoSnapshot; save('Change undone');}
+      return;
+    case 'unfinished': {
+      const index=session().findIndex(x=>!records(state,x.id,week()).current);
+      const row=document.querySelectorAll('.lift')[index];
+      row?.scrollIntoView({block:'center',behavior:'smooth'});
+      row?.querySelector('.log')?.focus({preventScroll:true});
+      return;
+    }
     case 'less': return $('input[name="rep'+i+'"]').stepDown();
     case 'moreRep': return $('input[name="rep'+i+'"]').stepUp();
     case 'workout': case 'program': case 'progress': return changePage(action);
@@ -348,8 +397,9 @@ document.addEventListener('click',event=>{
     case 'log': return logDialog(e);
     case 'hit': {
       const target=recommendation(e,records(state,e.id,week()).previous);
+      const before=structuredClone(state);
       logResult(state,e,day(),week(),Array(e.sets).fill(target.kg),Array(e.sets).fill(target.reps));
-      return save('Target logged · Tap Logged to edit');
+      return save('Target logged',before);
     }
     case 'more': return options(e,i);
     case 'add': return accessory(e);

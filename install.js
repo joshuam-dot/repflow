@@ -44,7 +44,7 @@
     modal('Install Repflow', `<div id="install-help">
       <p>Open this page in Chrome on Android. Tap <strong>⋮</strong>, then <strong>Install and create shortcut</strong> or <strong>Add to Home screen</strong>. Choose <strong>Install</strong>.</p>
       <p class="tip" data-offline>${status}</p>
-      <p>Wait for “Ready offline” before leaving Wi-Fi. Your logs stay on this device. Export a backup in Settings before moving phones.</p>
+      <p>Wait for “Ready offline” before leaving Wi-Fi. Use Settings to set up private cloud backups or export your log.</p>
       ${btn('close','Got it','primary wide')}</div>`);
   });
   function ready() {

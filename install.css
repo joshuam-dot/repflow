@@ -12,4 +12,13 @@
   #pwa-banner .primary{padding-inline:12px}
 }
 @media(display-mode:standalone){#pwa-banner{display:none!important}}
+#cloud-state{display:flex;margin:10px auto 0;font-size:13px;color:#9fd8be;gap:6px;min-height:28px}
+#cloud-state:before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
+#cloud-state.attention{color:var(--orange)}
+#cloud-state:not([hidden])~main{padding-top:12px}
+.cloud-steps{padding-left:20px;line-height:1.55;color:var(--muted)}
+.cloud-steps li+li{margin-top:9px}
+.cloud-steps strong{color:var(--white)}
+.token-link{color:#ff976a;display:inline-block;padding:8px 0;font-weight:600}
+form.working button{pointer-events:none;opacity:.5}
 
