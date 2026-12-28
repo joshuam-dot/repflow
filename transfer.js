@@ -119,6 +119,7 @@ function validateBundle(data) {
     f.meals.forEach(validMeal);
     for(const p of f.prices||[])ok(typeof p.name==='string'&&typeof p.shop==='string'&&iso(p.date)&&num(p.rand)&&num(p.qty)&&p.qty>0);
     for(const c of f.combos||[]){ok(typeof c.name==='string'&&Array.isArray(c.items));c.items.forEach(validMeal);}
+    for(const [d,items] of Object.entries(f.prepSchedule||{}))ok(iso(d)&&Array.isArray(items)&&items.every(x=>typeof x.name==='string'&&num(x.qty)));
     result.nutrition=f;
   }
   if(data.settings){
@@ -129,6 +130,9 @@ function validateBundle(data) {
       ok(iso(d)&&m&&typeof m==='object');
       for(const [k,v] of Object.entries(m))ok(Object.hasOwn(healthMetrics,k)&&num(v)&&v<=healthMetrics[k][1]);
     }
+    if(x.rfWidgets)ok(Array.isArray(x.rfWidgets)&&x.rfWidgets.every(n=>Number.isInteger(n)&&n>=0&&n<=5));
+    if(x.leaveBy)for(const t of Object.values(x.leaveBy))if(t)ok(iso(t.day)&&Number.isSafeInteger(t.end)&&t.end>=0);
+    if(x.pairEntry)for(const mode of Object.values(x.pairEntry))ok([0,1,2].includes(mode));
     if(x.pins)ok(Array.isArray(x.pins)&&x.pins.every(t=>typeof t==='string'));
     if(x.nav)ok(Array.isArray(x.nav)&&x.nav.every(t=>typeof t==='string'));
     for(const cfg of Object.values(x.fine||{})){
@@ -190,20 +194,24 @@ function encryptedFile(restore) {
 async function restoreBundle(data) {
   if(!allowReplace(data.workouts,data))return;
   const entries=[[key,data.workouts],[coachKey,data.settings],[foodKey,data.nutrition]].filter(([,v])=>v);
+  await deviceQueue;
+  if(!currentStorage(entries.map(([k])=>k)))return;
   const before=entries.map(([k])=>[k,localStorage.getItem(k)]);
+  let written=false;
   try{
     const db=data.measurements?await openJournalDB():null;
-    for(const [k,value] of entries)localStorage.setItem(k,JSON.stringify(value));
+    const measures=await Promise.all((data.measurements||[]).map(x=>shieldActive()?wrapJournal('measurements',x.date,x):x));
+    transactionalWrite(await encodeEntries(entries.map(([k,value])=>[k,JSON.stringify(value)])));written=true;
     if(db)await new Promise((resolve,reject)=>{
       const tx=db.transaction('measurements','readwrite'),store=tx.objectStore('measurements');
       tx.oncomplete=resolve;tx.onabort=reject;
-      store.clear();data.measurements.forEach(x=>store.put(x,x.date));
+      store.clear();data.measurements.forEach((x,i)=>store.put(measures[i],x.date));
     });
   }catch{
-    for(const [k,v] of before)if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,v);
+    if(written)transactionalWrite(before);
     $('#error').textContent='Unable to restore. Check available storage.';return;
   }
-  archiveWorkouts(before[0][1],JSON.stringify(data.workouts));stopClock();localStorage.removeItem(entryKey);
+  securityEvent('Encrypted archive restored');archiveWorkouts(before[0][1],JSON.stringify(data.workouts));stopClock();localStorage.removeItem(entryKey);
   state=data.workouts;storageOK=true;
   for(const [dest,source] of [[prefs,data.settings],[food,data.nutrition]])if(source){
     for(const k of Object.keys(dest))delete dest[k];

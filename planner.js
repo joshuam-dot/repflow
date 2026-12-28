@@ -118,6 +118,7 @@ function calendarFile() {
   modal('Calendar reminders','<p>Import the downloaded .ics file into a calendar that supports it. Google Calendar imports files on a computer under Settings → Import & export.</p><p>Check that notifications are enabled for the imported events. Your calendar controls the alerts. Re-export after schedule changes or four weeks. Imported events do not sync.</p>'+btn('close','Got it','primary wide'));
 }
 function priorityPlan() {
+  if(finishTime()!=null)return minutePlan(Math.max(0,(finishTime()-Date.now())/60000)).keep;
   const limit=prefs.limits[clockId()];
   const list=session(),order=list.map((_,i)=>i);
   if(!limit) return order;

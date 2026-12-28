@@ -89,10 +89,10 @@ function train(index) {
     ${milestoneLabel(e)}
     <div class="setheading"><h3>Set ${n+1} of ${e.sets}</h3><div class="set-dots" aria-hidden="true">${Array.from({length:e.sets},(_,j)=>'<i class="'+(j<n?'finished':j===n?'active':'')+'"></i>').join('')}</div></div>
     ${target?`<p class="live-target">Target · ${target.assisted?displayLoad(target.kg)+' '+unit()+' assistance':weightText(target.kg)} × ${target.reps} reps${target.manual?" · check equipment":""}</p>`:''}
-    <div class="live-inputs">${stepInput('kg',(loadRule(e,week()).mode==='assisted'?'Assistance':'Weight')+' ('+unit()+')',displayLoad(kg),displayLoad(2000),displayLoad(gearFor(e)?.step||e.step))}${stepInput('reps',e.name==='Dumbbell Lunges'?'Reps per leg':'Reps',reps,999,1)}</div>
+    <div class="live-inputs">${stepInput('kg',(loadRule(e,week()).mode==='assisted'?'Assistance':eachLabel(e))+' ('+unit()+')',entryLoad(e,kg),entryLoad(e,2000),entryLoad(e,gearFor(e)?.step||e.step))}${stepInput('reps',e.name==='Dumbbell Lunges'?'Reps per leg':'Reps',reps,999,1)}</div>
     ${n?'<button type="button" class="textbutton" id="repeat-set">Copy last set</button>':''}${setControls(e,index)}${quickReps('live')}
-    <p class="hint">Use 0 reps for a missed set. Enter added weight for bodyweight lifts, or weight per hand for dumbbells.</p>
-    ${final?rirControl():''}
+    <p class="hint">Use 0 reps for a missed set. Enter added weight for bodyweight lifts, ${pairFactor(e)===2?'or both dumbbells combined.':'or weight per hand for dumbbells.'}</p>
+    ${final?rirControl():''}${missChoice()}
     ${final?'<label class="checkbox"><input type="checkbox" name="hold"> Repeat instead of increasing next week</label>':''}
     <div class="live-save">${submit(icon('check',19)+(final?'Save final set':'Save set '+(n+1)))}
       ${pendingOrder().some(j=>j!==index)?btn('postpone:'+index,icon('skip-forward',16)+'Do later','secondary wide','Move to end · unsaved input will be cleared'):''}</div>
@@ -104,7 +104,9 @@ function train(index) {
     ${previous?`<p class="hint">Last time · ${summary(previous)}</p>`:''}
   `,data=>{
     const effort=data.get('method')==='sides'?Math.min(+data.get('lr'),+data.get('rr')):+data.get('reps');
+    if(!checkReps(e,[+data.get('reps'),+data.get('lr'),+data.get('rr')]))return;
     const finished=storeLiveSet(e,data);if(finished==null)return;
+    rememberMiss(e,data);
     forgetForm();
     if(finished) {if(prefs.strongSets)delete prefs.strongSets[detailId(e)];recordRir(e,data);afterLift(e,false);}
     persistTraining();render();
@@ -114,14 +116,18 @@ function train(index) {
     if(partnerOpen && draftSets(state,session()[j],week()).length<n+1) skipRest();
     else if(!finished || nextExercise()>=0) trackRest(e,prefs.smartRest&&data.get('method')!=='skip'&&(effort<(target?.reps??e.low)||data.get('method')==='fail')?30:0); else skipRest();
     if(finished)celebrateSet(e);
-    if(partnerOpen) return train(j);
-    if(finished&&prefs.instantNext&&nextExercise()>=0)return train(nextExercise());
-    if(finished) liftComplete(index);
-    else train(index);
+    const proceed=()=>{
+      if(partnerOpen) return train(j);
+      if(finished&&prefs.instantNext&&nextExercise()>=0)return train(nextExercise());
+      if(finished) liftComplete(index);
+      else train(index);
+    };
+    if(prefs.twoPeople&&data.get("method")!=="skip")partnerTurn(e,proceed);else proceed();
   });
-  rememberScreen("train",e);bindMethods();rememberForm('set-'+(prefs.pounds?'lb-':'')+detailId(e)+'-'+n);bindLive(e,index,saved);watchLive(e,index);liveShortcuts(e,n,saved,target);
+  rememberScreen("train",e);bindMethods(e);rememberForm('set-'+(pairFactor(e)===2?'pair-':'')+(prefs.pounds?'lb-':'')+detailId(e)+'-'+n);bindLive(e,index,saved);watchLive(e,index);liveShortcuts(e,n,saved,target);
   dialog.classList.toggle('one-hand',!!prefs.oneHand);
   dialog.classList.toggle('immersive',!!prefs.full);
+  setFloor(e,index,target);
   $('#auto-rest').onchange=event=>setLiftRest(e,event.target.value);
   for(const button of dialog.querySelectorAll('.stepper button')) {
     button.onclick=()=>{

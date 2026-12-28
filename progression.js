@@ -80,7 +80,7 @@ function liftActions(e,i){
 }
 function progressionPanel(e){
   const saved=prefs.training?.[e.id]||{mode:'regular'},w=week()+Number(!!records(state,e.id,week()).current);
-  e=session(day(),w).find(x=>x.id===e.id)||e;
+  e=session(+e.id[2],w).find(x=>x.id===e.id)||e;
   const previous=profileResult(e,records(state,e.id,w).previous,w),t=targetFor(e,previous,w);
   const trial=saved.weeks,history=state.history.filter(r=>r.id===e.id).sort((a,b)=>a.week-b.week);
   const before=history.filter(r=>r.week<saved.start).at(-1),during=history.filter(r=>r.week>=saved.start&&r.week<saved.start+trial).at(-1);
@@ -148,15 +148,15 @@ function bindLive(e,i,saved){
     else {
       const step=gearFor(e)?.step||e.step;
       const kg=key==='ease'?last[0]+(loadRule(e,week()).mode==='assisted'?step:-step):last[0];
-      const el=$('#live-kg');el.value=displayLoad(Math.max(0,Math.min(2000,kg)));el.dispatchEvent(new Event('input',{bubbles:true}));
+      const el=$('#live-kg');el.value=entryLoad(e,Math.max(0,Math.min(2000,kg)));el.dispatchEvent(new Event('input',{bubbles:true}));
     }
     find(key).closest('.plan-item').remove();
   };
   if(last)find('correct-set').onclick=()=>{
-    const sheet=helper('Correct last set',`<form><p>Replacing with a standard set</p><label>${unit()}${number('load',displayLoad(last[0]),0,displayLoad(2000),.01)}</label><label>Reps${number('reps',last[1],0,999)}</label>${submit('Correct set')}</form>`);
+    const sheet=helper('Correct last set',`<form><p>Replacing with a standard set</p><label>${eachLabel(e)} ${unit()}${number('load',entryLoad(e,last[0]),0,entryLoad(e,2000),.01)}</label><label>Reps${number('reps',last[1],0,999)}</label>${submit('Correct set')}</form>`);
     sheet.querySelector('form').onsubmit=event=>{
-      event.preventDefault();const data=new FormData(event.target),kg=inputLoad(+data.get('load'));
-      if(!checkLoad(e,[kg]))return;
+      event.preventDefault();const data=new FormData(event.target),kg=readLoad(e,+data.get('load'));
+      if(!checkLoad(e,[kg])||!checkReps(e,[+data.get('reps')]))return;
       last[0]=kg;last[1]=+data.get('reps');
       const methods=state.pendingMethods?.[detailId(e)];if(methods)methods[saved.length-1]=null;
       sheet.close();persistTraining();render();train(i);

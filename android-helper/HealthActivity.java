@@ -1,6 +1,9 @@
 package io.github.joshuamdot.repflow.health;
 
 import android.app.Activity;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
+import android.os.CancellationSignal;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -31,6 +34,27 @@ public final class HealthActivity extends Activity {
     private TextView status, results;
     private Button read, send, download;
     private String payload;
+    private Button bio;
+    private CancellationSignal auth;
+    private boolean protectedRead(){return getPreferences(MODE_PRIVATE).getBoolean("protect",false);}
+    private void paintBio(){bio.setText(protectedRead()?"Disable device unlock for reads":"Require device unlock before reading");}
+    private void verifyOwner(Runnable approved){
+        int methods=BiometricManager.Authenticators.BIOMETRIC_STRONG | BiometricManager.Authenticators.DEVICE_CREDENTIAL;
+        if(getSystemService(BiometricManager.class).canAuthenticate(methods)!=BiometricManager.BIOMETRIC_SUCCESS){
+            status.setText("Set up Android screen lock or biometrics to use this option.");return;
+        }
+        if(auth!=null)auth.cancel();
+        final CancellationSignal signal=new CancellationSignal();auth=signal;
+        new BiometricPrompt.Builder(this).setTitle("Repflow Health").setSubtitle("Confirm before accessing Samsung Health")
+          .setAllowedAuthenticators(methods).build().authenticate(signal,getMainExecutor(),new BiometricPrompt.AuthenticationCallback(){
+            @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result){
+                if(auth!=signal||isDestroyed()||isFinishing())return;auth=null;approved.run();
+            }
+            @Override public void onAuthenticationError(int code,CharSequence error){
+                if(auth==signal){auth=null;status.setText("Device unlock cancelled or unavailable.");}
+            }
+        });
+    }
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private TextView text(String s,int size,int color){
         TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(color);
@@ -59,7 +83,12 @@ public final class HealthActivity extends Activity {
         text("The preview stays in memory. Transfers are encrypted with a fresh code. Keep it private. Links may remain in Chrome history. Data you approve is saved locally in Repflow. Personal cloud copies require separate opt-in. No data is sold or used for advertising.",14,light);
         text("Averages are daily. Workout pulse and sleep stages use the longest available session per day. Turn on both heart rate and exercise times to see workout pulse.",14,light);
         for(int i=0;i<choices.length;i++){choices[i]=toggle(HealthReader.labels[i]);if(i<2)choices[i].setChecked(true);}
-        read=button("Read Health Connect",v->request());
+        bio=button("",v->{
+            clearPreview();
+            verifyOwner(()->{getPreferences(MODE_PRIVATE).edit().putBoolean("protect",!protectedRead()).apply();paintBio();});
+        });paintBio();
+        text("Optional Android biometric or screen lock check before each read. Clear preview when finished.",14,light);
+        read=button("Read Health Connect",v->{clearPreview();if(protectedRead())verifyOwner(this::request);else request();});
         button("Open Health Connect settings",v->{
             try{startActivity(new Intent("android.health.connect.action.HEALTH_HOME_SETTINGS"));}
             catch(Exception e){status.setText("Search Android settings for Health Connect.");}
@@ -95,7 +124,7 @@ public final class HealthActivity extends Activity {
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(code,permissions,grants);if(code==21)fetch();
     }
-    private void busy(boolean running){read.setEnabled(!running);for(CheckBox c:choices)c.setEnabled(!running);}
+    private void busy(boolean running){read.setEnabled(!running);bio.setEnabled(!running);for(CheckBox c:choices)c.setEnabled(!running);}
     private void fetch(){
         clearPreview();int id=generation;
         boolean[] on=new boolean[choices.length];List<String> denied=new ArrayList<>();
@@ -142,7 +171,7 @@ public final class HealthActivity extends Activity {
     }
     @Override protected void onStart(){super.onStart();timer.removeCallbacks(expire);}
     @Override protected void onDestroy(){
-        timer.removeCallbacks(expire);generation++;if(reader!=null)reader.stop();payload=null;super.onDestroy();
+        if(auth!=null)auth.cancel();timer.removeCallbacks(expire);generation++;if(reader!=null)reader.stop();payload=null;super.onDestroy();
     }
     @Override protected void onActivityResult(int request,int code,Intent data){
         super.onActivityResult(request,code,data);

@@ -10,6 +10,7 @@ async function tryPin(entry,value,recovery,alert){
     if(hash===entry[recovery?'recovery':'digest']&&entry.salt===lockSettings()?.salt){
       localStorage.removeItem(throttle);lastTouch=Date.now();return true;
     }
+    securityEvent('Unlock attempt failed');
     const count=(+saved.count||0)+1,seconds=count<3?0:Math.min(900,15*2**(count-3));
     localStorage.setItem(throttle,JSON.stringify({count,until:Date.now()+seconds*1000}));
     alert.textContent=seconds?'Too many attempts. Wait '+seconds+' seconds.':'Unable to unlock. Try again.';
@@ -50,11 +51,11 @@ function securityCentre(){
   const cloud=window.repflowCloud,reminder=copyReminder();
   modal('Security & backups',`<p class="kicker">On this phone</p><div class="plan-item">
     <b>${lockSettings()?'PIN on · idle and app switching':'PIN off'}</b>
-    <p>The screen lock delays repeated guesses. Local records are still readable from browser storage. Use your phone lock too.</p>
-    ${btn('privacy','Manage PIN','secondary wide')}
+    <p>The screen lock delays repeated guesses. Device encryption is managed separately. Use your phone lock too.</p>
+    ${btn('privacy','Manage PIN','secondary wide')+btn('privacy-desk','Privacy, device unlock & recovery test','secondary wide')}
     <label>Idle minutes${number('idle',Number(prefs.idleMinutes)||10,1,120)}</label>${submit('Save idle time')}</div>
     <p id="space-left">Checking available storage…</p>
-    <h3>Workout backup</h3><p>${esc(cloud?.health()||'Local only')}<br>Strength logs, saved sets, programs, accessories and goals. The connected private GitHub repository holds readable workout JSON and earlier revisions.</p>
+    <h3>Workout backup</h3><p>${esc(cloud?.health()||'Local only')}<br>Strength logs, saved sets, programs, accessories and goals. Use encrypted-only mode to pause readable uploads on this device. Existing GitHub revisions remain.</p>
     ${cloud?btn('cloud','Manage or compare workouts','secondary wide'):''}
     <h3 class="spaced">Encrypted personal copy</h3><p id="archive-status">${esc(cloud?.personalStatus()||'Local exports only')}</p>
     <p>Separate encrypted file with workouts, nutrition, sleep, activity, health readings, measurements, notes, coaching, progression and settings. Excludes photos, illustrations, app PIN, access tokens and unsent form entries.</p>

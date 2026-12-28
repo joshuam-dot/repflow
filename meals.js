@@ -15,7 +15,7 @@ function shoppingSections(){
     const group=list.find(y=>y.name.toLowerCase()===name)?.group||
       (/onion|apple|banana|tomato|spinach|fruit|carrot/.test(name)?'Produce':/yog|milk|cheese/.test(name)?'Dairy':/chicken|beef|egg|fish/.test(name)?'Protein':'Other');
     if(!sections.has(group))sections.set(group,[]);
-    sections.get(group).push('<label class="checkbox"><input type="checkbox" data-buy="'+i+'" '+(x.done?'checked':'')+'>'+esc(x.name)+'</label>');
+    sections.get(group).push('<label class="checkbox"><input type="checkbox" data-buy="'+i+'" '+(x.done?'checked':'')+'>'+esc(x.name)+(x.servings?' · '+Number(x.servings)+' servings':'')+'</label>');
   });
   return [...sections].map(([name,rows])=>'<h3>'+esc(name)+'</h3>'+rows.join('')).join('');
 }

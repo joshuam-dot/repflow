@@ -100,7 +100,7 @@ function watchLive(e,i){
     sheet.querySelector('[data-action=accept-strong]').onclick=()=>{
       const id=detailId(e);
       (prefs.strongSets??={})[id]=Array(saved.length).fill(null).concat(next);
-      storePrefs();sheet.close();$('#live-kg').value=displayLoad(next[0].kg);$('#live-reps').value=next[0].reps;
+      storePrefs();sheet.close();$('#live-kg').value=entryLoad(e,next[0].kg);$('#live-reps').value=next[0].reps;
       $('#live-reps').dispatchEvent(new Event('input',{bubbles:true}));
       $('.live-target').textContent='Adjusted · '+weightText(next[0].kg)+' × '+next[0].reps+' reps';btnStrong.remove();
     };

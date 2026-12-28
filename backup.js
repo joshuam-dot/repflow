@@ -50,7 +50,7 @@
         ...(body?{'Content-Type':'application/json'}:{})},
       signal:AbortSignal.timeout(25000),body:body?JSON.stringify(body):undefined
     });
-    if(response.status===404 && (path===file||path===personalFile) && !body) return null;
+    if(response.status===404 && (path===file||path===personalFile||path===workoutFile) && !body) return null;
     if(response.status===409 || response.status===422) throw failure('The cloud copy changed. Review it before continuing.');
     if(response.status===404) throw failure('No access to repflow-backups. In Chrome, sign in as joshuam-dot and select only repflow-backups when creating the token.');
     if(response.status===401) throw failure('GitHub rejected the token. Reconnect with a new token from joshuam-dot.');
@@ -63,7 +63,9 @@
     if(repo.private!==true || repo.full_name!=='joshuam-dot/repflow-backups' || repo.archived || repo.fork)
       throw failure('Backup stopped. A private Repflow backup repository is required.');
   }
+  const onlySealed=()=>rawValue('repflow.encrypted-only')==='yes';
   function status() {
+    if(onlySealed()&&link)return 'Readable uploads off · '+info;
     if(problem) return problem;
     if(!link) return 'Off · Saved on this device';
     if(busy) return 'Backing up…';
@@ -71,7 +73,7 @@
     return link.time?'Last backup · '+date(link.time):link.sha?'Cloud copy verified':'Connected · Waiting for first backup';
   }
   function health() {
-    if(!link?.time)return status();
+    if(onlySealed()||!link?.time)return status();
     if(problem||busy||queued)return status()+' · Last success '+date(link.time);
     return 'Last success · '+date(link.time)+(Date.now()-link.time>7*86400000?' · over a week ago':'');
   }
@@ -81,20 +83,21 @@
     const button=document.getElementById('cloud-state');
     if(button) {
       button.hidden=!link && !problem;
-      button.textContent=problem?'Backup needs attention':busy?'Backing up…':queued?'Backup queued':'Backed up';
+      button.textContent=onlySealed()&&link?'Encrypted mode · '+info:problem?'Backup needs attention':busy?'Backing up…':queued?'Backup queued':'Backed up';
       button.classList.toggle('attention',!!problem);
     }
   }
   function changed(delay=1400) {
     clearTimeout(timer);
-    if(!link || conflict) return;
+    if(!link||conflict)return;
+    if(onlySealed()){paint();return;}
     if(!storageOK) {problem='Local storage unavailable. Export your log now.';paint();return;}
     queued=true;
     paint();
     if(navigator.onLine) timer=setTimeout(upload,delay);
   }
   async function upload(){
-    if(busy || !link || conflict || !storageOK) return;
+    if(busy || !link || conflict || !storageOK || onlySealed()) return;
     const active=link;
     busy=true; problem=''; paint();
     let retryLater=false;
@@ -117,6 +120,7 @@
           const current=await request(token,file);
           if(current?.sha!==active.sha) throw failure('The cloud copy changed. Review it before continuing.');
         } else {
+          if(onlySealed())return;
           const result=await request(token,file,{message:'Save Repflow workouts',content:toBase64(JSON.stringify(clean)),...(active.sha?{sha:active.sha}:{})});
           if(!result?.content?.sha) throw Error('No confirmation');
           if(active!==link || (await storage('read'))?.session!==active.session) return;
@@ -146,8 +150,9 @@
   function manage() {
     if(!link) return connect();
     modal('Cloud backup',`<p data-cloud-status aria-live="polite">${status()}</p>
-      <p>Changes are saved automatically to your private GitHub repository. Open Repflow online after an offline session to finish uploading.</p>
-      ${btn('cloud-save','Back up now','primary wide')}
+      <p>Readable workout uploads are ${onlySealed()?'paused':'automatic'}. Previous files remain in GitHub history. Encrypted uploads require a session passphrase.</p>
+      ${btn('sealed-toggle',onlySealed()?'Review enabling readable uploads':'Pause readable uploads','secondary wide')+btn('personal','Encrypted workout or personal file','secondary wide')}
+      ${onlySealed()?'':btn('cloud-save','Back up now','primary wide')}
       ${btn('cloud-review','Review cloud copy','secondary wide')}
       ${btn('cloud-history','Earlier backups','secondary wide')}
       ${btn('cloud-connect','Reconnect GitHub','secondary wide')}
@@ -164,11 +169,12 @@
         <li>Allow <strong>Contents · Read and write</strong> and required metadata only. Generate the token and paste it here. Never send it in chat.</li>
       </ol>
       <a class="token-link" href="${setup}" target="_blank" rel="noopener noreferrer">Create GitHub token</a>
+      <label class="checkbox"><input type="checkbox" name="onlySealed" ${onlySealed()?'checked':''}>Encrypted only · keep automatic readable workout uploads off</label>
       <label>Fine-grained token<input id="cloud-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required placeholder="github_pat_…"></label>
       <p class="hint">Stored on this device for automatic uploads. Renew when it expires. You can disconnect in Settings.</p>
       ${submit('Connect and check backups')}`,async()=>{
         const input=$('#cloud-token');
-        const token=input.value.trim();
+        const token=input.value.trim(),sealed=$('#dialog [name=onlySealed]').checked;
         input.value='';
         await operation(async()=>{
           if(!/^github_pat_[a-zA-Z0-9_]{20,}$/.test(token)) throw failure('Use a fine-grained token created for repflow-backups only.');
@@ -176,6 +182,8 @@
           const remote=await request(token,file);
           const next=await protect(token);
           if(!dialog.open || !input.isConnected) return;
+          if(sealed){localStorage.setItem('repflow.encrypted-only','yes');return enable(next);}
+          if(onlySealed())throw failure('Readable uploads are paused. Connect in encrypted mode first.');
           if(remote) {
             await review(next,remote);
             return;
@@ -187,7 +195,7 @@
 
   async function enable(next) {
     if(!storageOK) throw failure('Local storage unavailable. Export your log before connecting.');
-    if(!localStorage.getItem(key)) localStorage.setItem(key,JSON.stringify(state));
+    if(!localStorage.getItem(key)) updateStored(key,JSON.stringify(state));
     await storage('write',next);
     link=next; problem=''; conflict=false; checkRemote=false; retry=5000;
     manage();
@@ -210,21 +218,24 @@
       ${!same && !revision && state.history.length ? btn('cloud-replace','Use this device’s log instead','secondary wide') : ''}
       ${btn('backup','Export local backup','secondary wide')}
       ${btn('close','Cancel','secondary wide')}`);
+    const resume=onlySealed()&&!!record.resume;
     const next={...record,sha:latest.sha,hash:revision?null:id,time:revision?null:record.sha===latest.sha?record.time:null};
+    delete next.resume;
+    const accept=()=>{if(resume)localStorage.removeItem('repflow.encrypted-only');return enable(next);};
     const match=$('[data-action="cloud-match"]');
-    if(match) match.onclick=()=>operation(()=>enable(next));
+    if(match) match.onclick=()=>operation(accept);
     const restore=$('[data-action="cloud-restore"]');
     if(restore) restore.onclick=()=>modal('Replace local workouts?',`<p>Load ${data.history.length} lifts and both plans from this backup? ${revision?'The selected version will also become your latest cloud copy.':''}</p>${submit('Confirm restore')}`,()=>{
       operation(async()=>{
         if(!allowReplace(data))return;
         archiveWorkouts(localStorage.getItem(key),JSON.stringify(data));
-        localStorage.setItem(key,JSON.stringify(data));
+        updateStored(key,JSON.stringify(data));
         stopClock(); state=data; storageOK=true; filter=''; render();
-        await enable(next);
+        await accept();
       });
     });
     const replace=$('[data-action="cloud-replace"]');
-    if(replace) replace.onclick=()=>modal('Replace cloud copy?',`<p>Make your ${state.history.length} local lifts the latest backup? The old cloud copy stays in earlier backups.</p>${submit('Confirm upload')}`,()=>operation(()=>enable(next)));
+    if(replace) replace.onclick=()=>modal('Replace cloud copy?',`<p>Make your ${state.history.length} local lifts the latest backup? The old cloud copy stays in earlier backups.</p>${submit('Confirm upload')}`,()=>operation(accept));
   }
   async function operation(work) {
     if(busy) { $('#error').textContent='Backup in progress. Try again in a moment.';return; }
@@ -268,6 +279,21 @@
   }
   document.addEventListener('click', event=>{
     const action=event.target.closest('[data-action]')?.dataset.action;
+    if($('#privacy-screen'))return;
+    if(action==='sealed-toggle'){
+      const was=onlySealed();
+      return modal('Workout backup format','<p>'+(was?'Allow readable workout JSON in your private repository again? Compare any existing copy before uploading.':'Pause future readable uploads on this browser. Existing versions and uploads in progress remain. Enable encrypted backups separately and review other devices.')+'</p>'+submit(was?'Review readable backup':'Pause readable uploads'),()=>{
+        if(busy)return $('#error').textContent='Wait for the current backup to finish.';
+        if(was){
+          return operation(async()=>{
+            const token=await reveal(link);await verify(token);const remote=await request(token,file);
+            if(remote){await review({...link,resume:true},remote);return;}
+            localStorage.removeItem('repflow.encrypted-only');changed(0);manage();
+          });
+        }
+        localStorage.setItem('repflow.encrypted-only','yes');clearTimeout(timer);queued=false;paint();manage();
+      });
+    }
     if(action==='cloud') return manage();
     if(action==='cloud-connect') return connect();
     if(action==='cloud-save') {
@@ -285,16 +311,18 @@
       }));
   });
   const personalFile='/contents/personal.rfbackup';
+  const workoutFile='/contents/workouts.rfbackup';
   let unlocked=null,info='Off · no automatic personal uploads this session',uploading=false;
   function pausePersonal(reason){
     if(unlocked){
       unlocked=null;info=reason||'Paused · unlock again for automatic personal backups';
-      if($('#personal-state'))$('#personal-state').textContent=info;
+      paint();if($('#personal-state'))$('#personal-state').textContent=info;
       if($('#archive-status'))$('#archive-status').textContent=info;
     }
   }
-  async function snapshotPersonal(){
-    if(!storageOK||conflict||!link)throw failure('Review workout storage or cloud conflict first.');
+  async function snapshotPersonal(workoutsOnly=false){
+    if(!storageOK||conflict||!link||localError||$('#rf-conflict')||!currentStorage(workoutsOnly?[key]:[key,coachKey,foodKey]))throw failure('Review workout storage or cloud conflict first.');
+    if(workoutsOnly)return JSON.stringify({workouts:validate(state),created:dateKey()});
     const pack={workouts:validate(state),created:dateKey(),nutrition:food,settings:prefs,measurements:await journalStore('measurements','getAll')};
     return JSON.stringify(validateBundle(pack));
   }
@@ -309,12 +337,15 @@
       const active=link,token=await reveal(active);await verify(token);
       if((await storage('read'))?.session!==u.session||link?.session!==u.session)throw failure('Connection changed. Review again.');
       if(unlocked!==u||document.hidden||$('#privacy-screen'))return;
-      const result=await request(token,personalFile,{message:'Save encrypted Repflow archive',content:toBase64(data),...(u.sha?{sha:u.sha}:{})});
+      const result=await request(token,u.path,{message:'Save encrypted Repflow archive',content:toBase64(data),...(u.sha?{sha:u.sha}:{})});
       if(!result?.content?.sha)throw Error();
       if(unlocked!==u)return;
-      u.sha=result.content.sha;u.hash=hash;
+      await verify(token);const checked=await request(token,u.path);
+      if(checked?.sha!==result.content.sha||decoder.decode(decodeBytes(checked.content))!==data)throw failure('Cloud read-back failed. Check your connection and compare copies.');
+      if(unlocked!==u)return;
+      u.sha=result.content.sha;u.hash=hash;securityEvent('Encrypted cloud file verified');
       info=(u.auto?'Auto active while open':'Saved once')+' · '+date(Date.now());
-      if(!u.auto)unlocked=null;
+      if(!u.auto)unlocked=null;paint();
       if($('#archive-status'))$('#archive-status').textContent=info;
       if($('#personal-state'))$('#personal-state').textContent=info;
     }catch(e){pausePersonal(message(e));if($('#personal-state'))$('#personal-state').textContent=info;}
@@ -323,13 +354,15 @@
   setInterval(async()=>{
     const u=unlocked;
     if(!u?.auto||uploading||document.hidden||!navigator.onLine||$('#privacy-screen'))return;
-    try{await sendPersonal(u,await snapshotPersonal());}catch{pausePersonal('Could not verify local data. Upload paused.');}
+    try{await sendPersonal(u,await snapshotPersonal(u.path===workoutFile));}catch{pausePersonal('Could not verify local data. Upload paused.');}
   },30000);
   function personal(){
-    if(!link)return modal('Connect backup first','<p>Personal backups use your existing private Repflow connection. Connecting also enables regular workout backups.</p>'+btn('cloud','Review connection','secondary wide'));
+    if(!link)return modal('Connect backup first','<p>Personal backups use your existing private Repflow connection. Select Encrypted only when connecting to keep readable uploads off.</p>'+btn('cloud','Review connection','secondary wide'));
     modal('Personal backup',`<p id="personal-state">${esc(info)}</p>
       <p>Encrypted with your passphrase before upload. Includes both workout programs, nutrition, health, measurements, notes and settings. GitHub retains previous versions. Photos and credentials stay here. Keep a separate copy of your passphrase.</p>
       ${unlocked?btn('personal-stop','Pause automatic uploads','secondary wide'):''}
+      <label>File<select name="scope"><option value="all">Personal · all listed categories</option><option value="workouts">Workouts only · separate encrypted file</option></select></label>
+      <p>One automatic encrypted file per open session. To stop readable workout uploads use Manage cloud backup → Pause readable uploads.</p>
       <label>Backup passphrase<input type="password" autocomplete="off" name="password" minlength="12" required></label>
       <label>Repeat passphrase<input type="password" autocomplete="off" name="repeat" required></label>
       <label class="checkbox"><input type="checkbox" name="auto"> Auto-save changes while open. Switching apps, idle timeout and closing pause uploads.</label>
@@ -340,17 +373,18 @@
         pausePersonal();
         try{
           const token=await reveal(active);await verify(token);
-          const remote=await request(token,personalFile);
+          const path=f.get('scope')==='workouts'?workoutFile:personalFile;
+          const remote=await request(token,path);
           if(remote&&(!remote.sha||!remote.content||remote.size>850000))throw failure('Unable to verify the cloud file. No changes made.');
           const text=remote?decoder.decode(decodeBytes(remote.content)):'';
           const other=remote?await unseal(text,secret):null;
-          const raw=await snapshotPersonal(),local=JSON.parse(raw);
+          const raw=await snapshotPersonal(path===workoutFile),local=JSON.parse(raw);
           if(!box.isConnected||!dialog.open||document.hidden||$('#privacy-screen'))return;
           const describe=x=>x.workouts.history.length+' lifts · '+Object.keys(x.nutrition?.days||{}).length+' diary days · '+(x.measurements?.length||0)+' measurements';
           modal('Compare personal copies','<p data-private-review>This device · '+describe(local)+'</p>'+(other?'<p>Cloud · '+other.created+' · '+describe(other)+'</p>'+historyDiff(other.workouts)+btn('get-personal','Download encrypted cloud copy','secondary wide'):'<p>No personal archive yet.</p>')+
             '<p>Saving makes this device the latest version. '+(f.has('auto')?'Automatic uploads will run during this session.':'Save once only.')+'</p><label class="checkbox"><input type="checkbox" required> I have kept my passphrase and reviewed both copies</label>'+submit('Save encrypted copy'),async()=>{
               if(link?.session!==active.session||$('#privacy-screen')||document.hidden||uploading)return $('#error').textContent='Wait and compare again.';
-              const u={session:active.session,sha:remote?.sha,secret,auto:f.has('auto')};
+              const u={path,session:active.session,sha:remote?.sha,secret,auto:f.has('auto')};
               unlocked=u;info='Saving…';securityCentre();await sendPersonal(u,raw);if($('#space-left'))securityCentre();
           });
           const get=$('[data-action=get-personal]');

@@ -27,7 +27,7 @@ function planFields(data,clean,id,int,val) {
 function reviseLift(e){
   const r=records(state,e.id,week()),started=r.current||draftSets(state,e,week()).length;
   const w=started?week()+1:week();
-  const base=session(day(),w).find(x=>x.id===e.id)||e;
+  const base=session(+e.id[2],w).find(x=>x.id===e.id)||e;
   modal('Schedule & prescription',`<h3>${esc(e.name)}</h3><p>Effective week ${w}. Earlier results and saved sets keep their original prescription.</p>
     <div class="fields"><label>Sets${number('sets',base.sets,1,10)}</label><label>Min reps${number('low',base.low,1,999)}</label><label>Max reps${number('high',base.high,1,999)}</label></div>
     <label>Step (kg)${number('step',base.step,.01,50,.01)}</label>
@@ -39,7 +39,7 @@ function reviseLift(e){
       const before=structuredClone(state);
       const patch={id:e.id,w,low,high,sets:+data.get('sets'),pause:+data.get('pause'),step:+data.get('step')};
       state.revisions=(state.revisions||[]).filter(x=>x.id!==e.id||x.w!==w).concat(patch);
-      if(!session(day(),w).some(x=>!x.from)){state=before;return $('#error').textContent='Keep at least one main exercise active, or schedule a break instead.';}
+      if(!session(+e.id[2],w).some(x=>!x.from)){state=before;return $('#error').textContent='Keep at least one main exercise active, or schedule a break instead.';}
       save('Updated from week '+w,before);
     });
 }

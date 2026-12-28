@@ -13,7 +13,7 @@ function openJournalDB() {
   });
   return journalDB;
 }
-async function journalStore(name,method,...args) {
+async function journalRaw(name,method,...args) {
   const db=await openJournalDB();
   return new Promise((resolve,reject)=>{
     const tx=db.transaction(name,method.startsWith('get')?'readonly':'readwrite');
@@ -27,7 +27,7 @@ function hidePhotos() {
   photoURLs=[];
 }
 const measureNames=['Body weight (kg)','Waist (cm)','Chest (cm)','Arm (cm)'];
-const journalWarning='<p class="hint">Only in this browser on this device. Excluded from all backups. Clearing site data removes these entries. Keep your originals.</p>';
+const journalWarning='<p class="hint">Photos stay in this browser. Measurements can be included in encrypted archives. Clearing site data removes these entries. Keep your originals.</p>';
 function journalError() {
   if(dialog.open && $('#error')) $('#error').textContent='Could not access device storage. Check free space and browser permissions.';
   else toast('Device storage unavailable');

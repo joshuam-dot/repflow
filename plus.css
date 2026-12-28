@@ -1,0 +1,41 @@
+#rf-conflict,#rf-write-error{background:#431f10;color:#fff;border:1px solid #ff834e;padding:15px;border-radius:12px;margin-top:12px}
+#rf-conflict p{color:#ffe4cb;margin-bottom:8px}
+#rf-conflict .secondary{margin-right:8px}
+#finish-live:empty{display:none}
+.rf-widget{justify-content:flex-start;padding:10px 12px;text-align:left;font-size:12px;color:var(--muted)}
+.rf-widget b{display:block;margin-top:6px;font-size:16px;color:var(--white)}
+.flow-bars{height:76px;display:flex;gap:4px;align-items:flex-end;border-bottom:1px solid var(--border);padding:6px;margin:8px 0;background:var(--bg);border-radius:8px}
+.flow-bars i{flex:1;max-width:42px;border-radius:4px 4px 0 0;background:linear-gradient(var(--orange),color-mix(in srgb,var(--orange) 45%,transparent));transform-origin:bottom}
+@media(prefers-reduced-motion:no-preference){.studio-motion .flow-bars i{animation:barsGrow .48s ease-out}}
+@keyframes barsGrow{from{transform:scaleY(.08)}to{transform:scaleY(1)}}
+.region-heat{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0}
+.region-heat span{background:color-mix(in srgb,var(--orange) var(--heat),var(--panel));padding:10px;border-radius:10px;font-size:12px}
+.region-heat b{display:block;font-size:17px;margin-top:5px}
+.lift>.thumb img{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block;aspect-ratio:1}
+.rf-small #nav{grid-template-columns:repeat(3,1fr)}
+.rf-small #nav button{flex:1}
+:root[data-skin="1"]:not(.rf-light){--bg:#101726;--panel:#19263d;--border:#314766;--orange:#77caff!important}
+:root[data-skin="2"]:not(.rf-light){--bg:#101d19;--panel:#193029;--border:#305349;--orange:#8ceaba!important}
+:root[data-skin="3"]:not(.rf-light){--bg:#211624;--panel:#32233e;--border:#503b58;--orange:#e0adff!important}
+:root.rf-light[data-skin="1"]{--bg:#edf4fc;--orange:#135fa2!important}
+:root.rf-light[data-skin="2"]{--bg:#edf6ef;--orange:#146045!important}
+:root.rf-light[data-skin="3"]{--bg:#f9effb;--orange:#79348a!important}
+.rf-light #dialog.floor-mode .live-inputs label,.rf-light #dialog.floor-mode .restprefs label{color:#252931}
+#dialog.floor-mode .stepper{display:grid;grid-template-columns:62px minmax(0,1fr) 62px;width:100%;gap:3px}
+#dialog.floor-mode .live-inputs>div{display:flex;flex-direction:column;align-items:stretch;gap:3px}
+#dialog.floor-mode .live-inputs label{margin-top:3px}
+#dialog.floor-mode .stepper input{padding:0;min-width:0;width:100%;margin-top:0;text-align:center}
+#dialog .feature-grid>button{overflow-wrap:anywhere;min-width:0}
+#dialog.floor-mode{width:100%;max-width:680px;height:100dvh;max-height:100dvh;margin:auto;border:0;border-radius:0}
+#dialog.floor-mode :is(.exercise-tools,.split-watch,.kg-keys,.later-hint,.rest-preview,.lift-note,.quick-reps,.live-top .thumb,.track-link,.live-save [data-action^=postpone]){display:none}
+#dialog.floor-mode .live-inputs{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:12px 0}
+#dialog.floor-mode .live-inputs[hidden]{display:none}
+#dialog.floor-mode .stepper :is(button,input){height:62px;font-size:28px}
+#dialog.floor-mode .stepper button{min-width:62px}
+#dialog.floor-mode .live-save{position:sticky;bottom:0;background:var(--panel);padding:6px 0;z-index:2}
+#dialog.floor-mode .live-save .primary{min-height:60px;font-size:18px}
+#dialog.floor-mode .live-target{font-size:19px}
+#dialog.floor-mode .modalhead h2{overflow-wrap:anywhere}
+#dialog .plan-item label.checkbox{align-items:center}
+#dialog .checklist summary{overflow-wrap:anywhere}
+.rf-light #dialog.floor-mode .stepper :is(button,input){color:#17191e}

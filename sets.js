@@ -36,13 +36,13 @@ function setControls(e,i) {
     <div id="side-entry" hidden>${['Left','Right'].map((side,j)=>`<div class="fields"><label>${side} ${unit()}${number(side.toLowerCase(),'',0,displayLoad(2000),.01,'disabled')}</label><label>Reps${number(j?'rr':'lr',e.low,0,999,1,'disabled')}</label></div>`).join('')}</div>
     <p class="hint">Skipped sets and drop sets do not set progression targets. Failed sets count as misses. For separate sides, enable independent progression under Load options or use the lower load and reps. Volume counts both sides.</p></details>`;
 }
-function bindMethods() {
-  const field=$('[name="method"]');
+function bindMethods(e) {
+  const field=$('[name="method"]');field.dataset.factor=e?pairFactor(e):1;
   field.onchange=()=>{
     const kind=field.value,side=kind==='sides';
     $('.set-extra summary').textContent='Set type · '+field.selectedOptions[0].textContent.split(' · ')[0];
     $('#skip-entry').hidden=kind!=='skip';$('#side-entry').hidden=!side;
-    $('#side-entry').querySelectorAll('input').forEach(el=>{el.disabled=!side;if(side&&!el.value)el.value=$('#live-kg').value;});
+    $('#side-entry').querySelectorAll('input').forEach(el=>{el.disabled=!side;if(side&&!el.value)el.value=$('#live-kg').value?round(+$('#live-kg').value/(+field.dataset.factor||1)):'';});
     $('#live-kg').disabled=side||kind==='skip';
     $('#live-reps').disabled=side||kind==='skip'||kind==='fail';
     $('.kg-keys').hidden=$('#live-kg').disabled;
@@ -52,7 +52,7 @@ function bindMethods() {
 }
 function storeLiveSet(e,data) {
   const kind=data.get('method'),k=detailId(e),n=draftSets(state,e,week()).length;
-  let kg=inputLoad(+data.get('kg')),reps=+data.get('reps'),method=kind?{kind}:null;
+  let kg=readLoad(e,+data.get('kg')),reps=+data.get('reps'),method=kind?{kind}:null;
   if(kind==='sides'){
     for(const key of ['left','right','lr','rr'])method[key]=key.length>2?inputLoad(+data.get(key)):+data.get(key);
     kg=Math.min(method.left,method.right);reps=Math.min(method.lr,method.rr);

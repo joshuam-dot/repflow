@@ -1,8 +1,13 @@
 'use strict';
 // Import only daily numbers. Nothing from the source files goes to the workout backup.
-let pendingHealth='';
+let pendingHealth='',pendingExpiry;
+function expireHealth(){
+  pendingHealth='';
+  if(dialog.open&&$('#dialog [name=code],#dialog .health-scroll')){dialog.close();dialog.replaceChildren();toast('Health transfer expired. Start again.');}
+}
 function captureHealth(){
   if(location.hash.startsWith('#rf-health=')){
+    clearTimeout(pendingExpiry);pendingExpiry=setTimeout(expireHealth,300000);
     pendingHealth=location.hash.slice('#rf-health='.length);
     history.replaceState(history.state,'',location.pathname+location.search);
   }
@@ -25,6 +30,7 @@ function metricReport(){
   return dates.length?'<details><summary>Recent health readings</summary>'+dates.map(d=>'<p><b>'+esc(d)+'</b><br>'+Object.entries(prefs.healthDays[d]).map(([k,v])=>metricLabel(k,v)).join(' · ')+'</p>').join('')+'<p>Workout average covers the longest recorded session. Sleep stages use the longest sleep by wake date. Manual weight takes priority.</p></details>':'';
 }
 function openHealth(data){
+  clearTimeout(pendingExpiry);pendingExpiry=setTimeout(expireHealth,300000);
   if(data?.rfSealed!==1)return reviewHealth(healthRows(data));
   if(typeof data.payload!=='string'||data.payload.length>30000||data.salt?.length!==24||data.iv?.length!==16)throw Error();
   modal('Unlock health transfer','<label>16 digits from Repflow Health<input name="code" type="password" autocomplete="off" inputmode="numeric" maxlength="19" required></label>'+submit('Review totals'),async form=>{
@@ -119,7 +125,7 @@ function samsungPanel(){
     <p>In Samsung Health open Settings → Health Connect → App permissions. Allow Samsung Health to write your selected data. Open Samsung Health to sync.</p>
     <p>Use the free Repflow Health helper to read up to 14 days. Grant only the permissions you want, then choose Open encrypted preview in Repflow or Save encrypted file. Use your usual Chrome profile.</p>
     <a class="watch secondary wide" href="https://joshuam-dot.github.io/repflow/repflow-health.apk" download>Download Repflow Health · APK</a>
-    <p class="hint">Separate Android installation outside Google Play. If you prefer to avoid installing it, use CSV below. No automatic background sync. Version 2 encrypts both links and files. Use the 16 digits shown by the helper. Older unencrypted transfers are readable in browser history. Keep your code separate from the file.</p>${metricReport()}<p class="hint">Optional data includes body weight, heart rate, sleep stages, active calories and distance. Availability varies by device.</p>
+    <p class="hint">Separate Android installation outside Google Play. If you prefer to avoid installing it, use CSV below. No automatic background sync. Version 3 adds optional device unlock. Versions 2 and 3 encrypt both links and files. Your preview closes after five minutes. Use the 16 digits shown by the helper. Older unencrypted transfers are readable in browser history. Keep your code separate from the file.</p>${metricReport()}<p class="hint">Optional data includes body weight, heart rate, sleep stages, active calories and distance. Availability varies by device.</p>
     <h3>Import files</h3><p>Select the helper JSON or unpack your Samsung Health personal data download and choose step_daily_trend and sleep CSV files. Choose sleep sessions, not stages.</p>
     <label>Files<input id="health-files" type="file" accept=".csv,.json,text/csv,application/json" multiple required></label>${submit('Review local data')}
     <p class="hint">Only approved daily values go to your diary and activity log. No raw file is kept. Existing values are protected by default. Health data stays outside automatic workout backups.</p>`,async()=>{
@@ -146,21 +152,26 @@ function samsungPanel(){
   });
 }
 // A Chrome handoff can open another window beside the installed app.
-window.addEventListener('storage',ev=>{
+window.addEventListener('storage',async ev=>{
   if(!ev.newValue||![coachKey,foodKey].includes(ev.key))return;
   try{
-    const value=JSON.parse(ev.newValue);
-    if(!value.healthRevision)return;
-    if(ev.key===coachKey&&value.healthRevision>(prefs.healthRevision||0)){
-      prefs.healthDays=value.healthDays||{};refreshMass();prefs.walkSteps=value.walkSteps||{};prefs.healthRevision=value.healthRevision;prefs.healthImported=value.healthImported;
-    }else if(ev.key===foodKey&&value.healthRevision>(food.healthRevision||0)){
-      for(const [date,x] of Object.entries(value.days))if(x.sleep!=null)foodDay(date,true).sleep=x.sleep;
-      food.healthRevision=value.healthRevision;
-    }else return;
+    const k=ev.key,text=ev.newValue,src=JSON.parse(await decodedText(k,text));
+    if(rawValue(k)!==text||observed.get(k)===text)return;
+    const dst=k===coachKey?prefs:food;
+    if(devicePending||dialog.open&&!(src.healthRevision>(dst.healthRevision||0))){conflictNotice();return;}
+    if(ev.oldValue!==observed.get(k)){conflictNotice();return;}
+    observed.set(k,text);
+    for(const field of Object.keys(dst))delete dst[field];
+    Object.assign(dst,src);
+    if(k===coachKey)refreshMass();
     if(!dialog.open)render();
-  }catch{}
+  }catch{conflictNotice();}
+});
+document.querySelector('#dialog').addEventListener('close',()=>{
+  if(!dialog.open&&dialog.querySelector('[name=code],.health-scroll'))dialog.replaceChildren();
 });
 function reviewHealth(rows,csv=false,ignored=0){
+  clearTimeout(pendingExpiry);pendingExpiry=setTimeout(expireHealth,300000);
   if(!rows.length)throw Error();
   const data=[];
   const fields=rows.map(({date,steps,minutes,...metrics})=>{
@@ -175,9 +186,9 @@ function reviewHealth(rows,csv=false,ignored=0){
   }).join('');
   modal('Review Samsung totals',`<p>${rows.length} days · only missing values are selected. Tick a replacement to overwrite an existing total. Nothing is added twice.</p>
     <p class="hint">${csv?'CSV sleep is elapsed session time by wake date, including awake periods. Check dates on this device. Device-specific step rows are excluded. Skipped rows · '+ignored:'Sleep is the Samsung Health Connect total from noon to noon. Today’s steps may be incomplete.'}</p>
-    <div class="health-scroll">${fields}</div>${submit('Import selected values')}`,form=>{
+    <div class="health-scroll">${fields}</div>${submit('Import selected values')}`,async form=>{
       const selected=form.getAll('take').map(i=>data[+i]);if(!selected.length)return $('#error').textContent='Select a new value or close to leave your diary unchanged.';
-      const backup=[[coachKey,localStorage.getItem(coachKey)],[foodKey,localStorage.getItem(foodKey)]];
+      if(!currentStorage([coachKey,foodKey]))return $('#error').textContent='Data changed in another window. Reload before importing.';
       const next=localList(coachKey,structuredClone(prefs)),diary=localList(foodKey,structuredClone(food));
       for(const x of selected){
         const previous=x.key==='steps'?next.walkSteps?.[x.date]:x.key==='sleep'?diary.days[x.date]?.sleep:next.healthDays?.[x.date]?.[x.key];
@@ -191,11 +202,11 @@ function reviewHealth(rows,csv=false,ignored=0){
       next.healthImported=dateKey();next.healthRevision=Date.now();
       diary.healthRevision=next.healthRevision;
       try{
-        localStorage.setItem(coachKey,JSON.stringify(next));localStorage.setItem(foodKey,JSON.stringify(diary));
+        const entries=[[coachKey,JSON.stringify(next)],[foodKey,JSON.stringify(diary)]];
+        if(shieldActive())await queueDevice(entries);else transactionalWrite(entries);
       }catch{
-        for(const [k,v] of backup){if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,v);}
-        return $('#error').textContent='Storage full. No values imported.';
+        return $('#error').textContent='Unable to save. Check storage and other Repflow windows. No values imported.';
       }
-      Object.assign(prefs,next);Object.assign(food,diary);refreshMass();dialog.close();render();toast('Imported '+selected.length+' daily values');
+      securityEvent('Approved health import');Object.assign(prefs,next);Object.assign(food,diary);refreshMass();dialog.close();render();toast('Imported '+selected.length+' daily values');
     });
 }

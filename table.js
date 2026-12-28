@@ -93,7 +93,7 @@ function jointCalendar(offset=0){
       const j=swaps.push({plan,x,alt})-1;
       return btn('swap-meal:'+j,'Swap '+esc(x.name)+' for '+esc(alt.name)+' · '+alt.protein+' g protein','secondary wide');
     }).join('');
-    return '<div class="plan-item"><b>'+esc(dayLabel(d))+' · '+(sets?sets+' sets':planned.get(d)||dayType(d))+'</b><p>Meals logged from plan · '+hits+'/'+plan.length+'</p><p>Plan → diary · '+mealTotal(plan,'kcal')+' → '+mealTotal(items,'kcal')+' kcal<br>'+mealTotal(plan,'protein')+' → '+mealTotal(items,'protein')+' g protein</p>'+suggestions+'</div>';
+    return '<div class="plan-item"><b>'+esc(dayLabel(d))+' · '+(sets?sets+' sets':planned.get(d)||dayType(d))+'</b><p>Meals logged from plan · '+hits+'/'+plan.length+'</p><p>Plan → diary · '+mealTotal(plan,'kcal')+' → '+mealTotal(items,'kcal')+' kcal<br>'+mealTotal(plan,'protein')+' → '+mealTotal(items,'protein')+' g protein</p>'+dayContext(d)+suggestions+'</div>';
   }).join('');
   modal('Food & training','<div class="line">'+btn('earlier','‹','toolbtn')+'<b>'+start+'</b>'+btn('later-week','›','toolbtn')+'</div><p>'+(due?Math.round(met*100/due)+'% of planned meals logged through today.':'No planned meals due yet.')+' Swaps use one available serving with similar protein. Check ingredients and allergens first.</p>'+days);
   $('[data-action=earlier]').onclick=()=>jointCalendar(offset-1);$('[data-action=later-week]').onclick=()=>jointCalendar(offset+1);

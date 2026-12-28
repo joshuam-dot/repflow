@@ -118,7 +118,7 @@ function setupPrivacy() {
 }
 function lockScreen() {
   const entry=lockSettings();
-  if(!entry||$('#privacy-screen'))return;
+  if(!entry||$('#privacy-screen'))return;securityEvent('App locked');
   window.repflowCloud?.pausePersonal();clearSensitiveForm();document.documentElement.classList.add('private');
   const cover=document.createElement('dialog');cover.id='privacy-screen';
   cover.innerHTML=`<h2>Repflow is locked</h2><form><label>PIN${pinInput}</label>${submit('Unlock')}<button type="button" class="textbutton wide">Use recovery code</button><p role="alert"></p></form>`;
@@ -130,6 +130,7 @@ function lockScreen() {
     input.previousSibling.textContent=recovery?'Recovery code · disables lock':'PIN';
     cover.querySelector('[type=button]').textContent=recovery?'Use PIN':'Use recovery code';
   };
+  addDeviceUnlock(cover,entry);
   cover.querySelector('form').onsubmit=async event=>{
     event.preventDefault();if(pending)return;
     pending=true;
@@ -137,6 +138,7 @@ function lockScreen() {
     const valid=await tryPin(entry,input.value,recover,alert);
     input.value='';
     if(valid && !document.hidden) {
+      securityEvent(recover?'Recovery code used':'Unlocked with PIN');
       if(recover)localStorage.removeItem(lockKey);
       cover.close();cover.remove();document.documentElement.classList.remove('private');receiveHealth();resumeScreen();
     } else {setTimeout(()=>pending=false,1000);}
@@ -145,7 +147,7 @@ function lockScreen() {
 document.addEventListener('visibilitychange',()=>{if(document.hidden)lockScreen();});
 window.addEventListener('pagehide',lockScreen);
 window.addEventListener('storage',ev=>{if(ev.key===lockKey){if(ev.newValue)lockScreen();else{$('#privacy-screen')?.remove();document.documentElement.classList.remove('private');}}});
-const releaseKey='repflow.release.plus.2';
+const releaseKey='repflow.release.plus.3';
 const priorInstall=(()=>{try{return !!localStorage.getItem(key);}catch{return false;}})();
 function acknowledgeRelease(){
   try{localStorage.setItem(releaseKey,'seen');}catch{}
@@ -159,7 +161,7 @@ function displayRelease(){
 }
 function releaseNotes() {
   modal('What’s new',`<p class="kicker">Repflow · Training studio</p>
-    <h3>Sets &amp; targets</h3><p>Open a lift’s set table for quick corrections and load options. More adds local coaching, muscle planning, food costs and progress tools. Settings → Security shows exactly what is backed up.</p><h3>Repflow Health 2</h3><p>Update the optional Android helper for encrypted transfers and extra readings. Enter the code on the phone before reviewing.</p><h3>Today &amp; Samsung Health</h3><p>Open More for your daily briefing, workout setup, performance, shopping and Samsung Health. The optional Android helper reads steps and sleep on request. Choose your own home layout and enable new gym controls separately.</p><h3>Training tools</h3><p>Open More for gym controls, calendar, cardio, meals and your journey. Tap ⋮ on a lift to edit future sets, pause it or select a progression rule. Accessories can also move or share progress across days.</p><p>Custom programs stay separate. Use encrypted transfer with settings and nutrition to save personal tools. Profile pictures stay on this device.</p><h3>Training studio</h3><p>Open Insights for coaching reviews, training analysis and transformation reports. Use Program to customise blocks and gym equipment. Choose set types during a workout.</p>
+    <h3>Training companion</h3><p>Open More for training reviews, seven-day meal plans, a partner log and recovery reports. Use Settings → Security &amp; backups → Privacy for optional local encryption, device unlock and backup tests. Update the Android helper separately for device verification.</p><h3>Sets &amp; targets</h3><p>Open a lift’s set table for quick corrections and load options. More adds local coaching, muscle planning, food costs and progress tools. Settings → Security shows exactly what is backed up.</p><h3>Repflow Health 3</h3><p>Update the optional Android helper for encrypted transfers and extra readings. Enter the code on the phone before reviewing.</p><h3>Today &amp; Samsung Health</h3><p>Open More for your daily briefing, workout setup, performance, shopping and Samsung Health. The optional Android helper reads steps and sleep on request. Choose your own home layout and enable new gym controls separately.</p><h3>Training tools</h3><p>Open More for gym controls, calendar, cardio, meals and your journey. Tap ⋮ on a lift to edit future sets, pause it or select a progression rule. Accessories can also move or share progress across days.</p><p>Custom programs stay separate. Use encrypted transfer with settings and nutrition to save personal tools. Profile pictures stay on this device.</p><h3>Training studio</h3><p>Open Insights for coaching reviews, training analysis and transformation reports. Use Program to customise blocks and gym equipment. Choose set types during a workout.</p>
     <p>Nutrition now includes South African products, recipes, barcode lookup and pantry tools. Settings adds appearance controls, encrypted transfers and a deleted lifts bin.</p>
     <h3>Workout</h3><p>Daily check-ins, reordering, quick rep corrections, smart rest, reps in reserve and return mode. Try one-handed mode under Coaching & equipment.</p>
     <h3>Insights</h3><p>Trends, monthly reports, goal forecasts, milestones, personal records and photo comparisons.</p>

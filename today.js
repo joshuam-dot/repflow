@@ -9,7 +9,7 @@ function homeModules(){
     list:quickList,glance:()=>briefing(false)
   };
   const date=prefs.logDates?.[clockId()];
-  return `${shortcuts()}<div class="today-strip">${btn('today-panel',icon('calendar-days',16)+'Today','textbutton')}${btn('workout-menu',icon('layers',16)+(date?esc(date):'Workout setup'),'textbutton')}</div>
+  return `${shortcuts()}${widgetStrip()}<div class="today-strip">${btn('today-panel',icon('calendar-days',16)+'Today','textbutton')}${btn('workout-menu',icon('layers',16)+(date?esc(date):'Workout setup'),'textbutton')}</div>
     ${gapDays()>=14?btn('return-plan',gapDays()+' days away · review return plan','secondary wide'):''}
     ${order.filter(k=>Object.hasOwn(sections,k)&&!(prefs.hiddenHome||['glance']).includes(k)&&(!prefs.simpleView||k==='tools')).map(k=>sections[k]()).join('')}
     <button type="button" class="backup-chip" data-action="check-data">${icon('circle-check',13)}<span data-health>${esc(window.repflowCloud?.health?.()||'On this device only')}</span></button>`;

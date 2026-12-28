@@ -53,7 +53,7 @@ function persistTraining() {
     try {
       validate(state);
       const before=localStorage.getItem(key),after=JSON.stringify(state);
-      localStorage.setItem(key,after);
+      updateStored(key,after);
       archiveWorkouts(before,after);dailyCopy();
     }
     catch { storageOK = false; }
@@ -65,7 +65,8 @@ function save(message, snapshot) {
   persistTraining();
   dialog.close();
   render();
-  if (message) toast(message,!!snapshot);
+  if($('#rf-conflict'))toast('Changes paused. Check the newer window before continuing.');
+  else if (message) toast(message,!!snapshot);
 }
 function changePage(to) {
   page = to;
@@ -150,7 +151,7 @@ function dashboard() {
         ${done===total || state.short?.[clockId()] || nextExercise()<0 ? btn('recap',icon('circle-check',17)+'Summary','start') : btn('train',icon('play',16)+(started?'Resume':'Start workout'),'start')}
       </section>
       ${homeModules()}
-      ${budgetStrip()}
+      <div id="finish-live">${finishBanner()}</div>${budgetStrip()}
       <div class="row heading"><h2>Exercises${btn('order',icon('repeat-2',16)+'Order','order-btn','Reorder exercises')}</h2><div class="progress"><span><strong>${done}</strong> / ${total} complete</span><progress max="${total}" value="${done}"></progress></div></div>
       ${done && done<total && nextExercise()>=0 && !state.short?.[clockId()] ? btn('unfinished','Next up · '+esc(exercises[nextExercise()].name),'nextup') : ''}
       <div class="lifts">${queueIndices(exercises).map(i=>card(exercises[i],i)).join('')}</div>
@@ -194,10 +195,10 @@ function render() {
   main.innerHTML = (storageOK?'':'<p class="warning">Browser storage unavailable. Changes are temporary. Export your log in Settings before closing.</p>') +
     (page==='workout'?dashboard():page==='program'?program():page==='insights'?insightsPage():page==='nutrition'?nutritionPage():progressPage());
   if(page==='nutrition') weighSummary();
-  displayRelease();
+  refreshDashboard();displayRelease();
 }
 function modal(title, body, onSave) {
-  forgetScreen();stopSplit();dialog.classList.remove("one-hand","immersive","focused");dialog.ontouchstart=dialog.ontouchend=null;
+  forgetScreen();stopSplit();dialog.classList.remove('floor-mode',"one-hand","immersive","focused");dialog.ontouchstart=dialog.ontouchend=null;
   dialog.innerHTML = `<div class="row modalhead"><h2 id="dialogTitle">${esc(title)}</h2>${btn('close',icon('x',21),'icon','Close')}</div>
     <form>${body}<div id="error" role="alert"></div></form>`;
   $('dialog form').onsubmit = event => {
@@ -224,30 +225,31 @@ function logDialog(e) {
     ${exerciseTools(e)}${exerciseHint(e)}
     ${!current?btn('train:'+session().findIndex(item=>item.id===e.id),icon('play',15)+'Track one set at a time','track-link'):''}
     ${target?`<p class="tip">Target &nbsp; ${targetText(e,target)}</p>`:''}
-    <label id="same">${loadRule(e,week()).mode==='assisted'||current?.loadMode?'Assistance':'Weight'} (${unit()})${number('kg',displayLoad(current?.weights[0]??''),0,displayLoad(2000),.01,'placeholder="Enter actual weight" autofocus')}</label>
+    <label id="same">${loadRule(e,week()).mode==='assisted'||current?.loadMode?'Assistance':eachLabel(e)} (${unit()})${number('kg',entryLoad(e,current?.weights[0]??''),0,entryLoad(e,2000),.01,'placeholder="Enter actual weight" autofocus')}</label>
     <label class="checkbox"><input type="checkbox" id="vary" ${mixed?'checked':''}> Different weights per set</label>
     <div class="setlist">${Array.from({length:e.sets},(_,i)=>`<div class="setrow">
       <span>Set ${i+1}</span>
-      <label class="vary">${unit()} ${number('kg'+i,displayLoad(current?.weights[i]??target?.parts?.[i]?.kg??''),0,displayLoad(2000),.01,'aria-label="Weight for set '+(i+1)+'"')}</label>
+      <label class="vary">${unit()} ${number('kg'+i,entryLoad(e,current?.weights[i]??target?.parts?.[i]?.kg??''),0,entryLoad(e,2000),.01,'aria-label="Weight for set '+(i+1)+'"')}</label>
       <div class="repcontrol"><span>Reps</span>
         ${btn('less:'+i,icon('minus',16),'icon','Subtract one rep from set '+(i+1))}
         ${number('rep'+i,current?.reps[i]??target?.parts?.[i]?.reps??count,0,999,1,'aria-label="Reps for set '+(i+1)+'"')}
         ${btn('moreRep:'+i,icon('plus',16),'icon','Add one rep to set '+(i+1))}
       </div>
     </div>${quickReps(i)}`).join('')}</div>
-    ${editSpecial(current)}${rirControl(current?.rir)}
-    <p class="hint">Enter 0 reps for a missed set. For bodyweight lifts, log only added weight. For dumbbells, enter weight per hand.</p>
+    ${editSpecial(current)}${rirControl(current?.rir)}${missChoice()}
+    <p class="hint">Enter 0 reps for a missed set. For bodyweight lifts, log only added weight. ${pairFactor(e)===2?'Enter the combined pair here. Targets and history are per hand.':'For dumbbells, enter weight per hand.'}</p>
     <label class="checkbox"><input type="checkbox" name="hold" ${current?.hold?'checked':''}> Repeat instead of increasing next week</label>
     ${submit(current?'Update lift':'Save lift')}
     ${current?btn('delete','Remove log','danger wide'):''}
   `,data=>{
     const weights = [], reps = [];
     for(let i=0;i<e.sets;i++){
-      weights.push(inputLoad(+data.get($('#vary').checked?'kg'+i:'kg')));
+      weights.push(readLoad(e,+data.get($('#vary').checked?'kg'+i:'kg')));
       reps.push(Number(data.get('rep'+i)));
     }
     const before=structuredClone(state);
-    if(!checkLoad(e,weights))return;
+    if(!checkLoad(e,weights)||!checkReps(e,reps))return;
+    rememberMiss(e,data);
     forgetForm();
     logResult(state,e,day(),week(),weights,reps,data.has('hold'));pulse();
     const edited=records(state,e.id,week()).current;
@@ -272,15 +274,15 @@ function logDialog(e) {
   }
   toggle();
   $('#vary').onchange=toggle;
-  rememberScreen('log',e);rememberForm('log-'+(prefs.pounds?'lb-':'')+detailId(e)+'-'+(current?'edit':'new'));
+  rememberScreen('log',e);rememberForm('log-'+(pairFactor(e)===2?'pair-':'')+(prefs.pounds?'lb-':'')+detailId(e)+'-'+(current?'edit':'new'));
   if (previous && !current) {
     $('#same').insertAdjacentHTML('beforebegin',btn('reuse','Use last result · '+summary(previous),'reuse'));
     $('dialog [data-action="reuse"]').onclick=()=>{
       $('#vary').checked=new Set(previous.weights).size>1;
-      $('#same input').value=displayLoad(previous.weights[0]);
+      $('#same input').value=entryLoad(e,previous.weights[0]);
       toggle();
       previous.weights.slice(0,e.sets).forEach((kg,i)=>{
-        $('input[name="kg'+i+'"]').value=displayLoad(kg);
+        $('input[name="kg'+i+'"]').value=entryLoad(e,kg);
         $('input[name="rep'+i+'"]').value=previous.reps[i];
       });
     };
@@ -302,7 +304,7 @@ function options(e, i) {
   modal(e.name,`
     <p>${muscles[e.muscle]} · ${countText(e)}</p>
     ${exerciseTools(e)}${exerciseHint(e)}
-    ${btn('precise:'+i,'Load options & next week','secondary wide')}${milestoneLabel(e,true)}${liftActions(e,i)}
+    ${btn('lift-config:'+i,'Machine & dumbbell entry','secondary wide')}${btn('precise:'+i,'Load options & next week','secondary wide')}${milestoneLabel(e,true)}${liftActions(e,i)}
     ${!r.current?btn('train:'+i,icon('play',15)+'Track one set at a time','track-link'):''}
     ${state.history.some(item=>item.id===e.id)?btn('chart:'+i,icon('trending-up')+'View progress','textbutton wide'):''}
     ${r.previous?`<p>Week ${r.previous.week} · ${summary(r.previous)}</p>`:''}
@@ -481,7 +483,7 @@ function tick() {
       deadline=0;
       rememberTimer();
       if(!dialog.open) toast('Rest complete');
-      alertRest();
+      alertRest();restDetails();
       if(dialog.open && $('#clock')) timerDialog();
     }
   }
@@ -501,7 +503,7 @@ function timerDialog() {
 }
 document.addEventListener('click',event=>{
   const button=event.target.closest('button[data-action]');
-  if(!button||$('#privacy-screen')) return;
+  if(!button||$('#privacy-screen')||button.closest('#rf-conflict')) return;
   const [action,arg]=button.dataset.action.split(':');
   if(runTool(action))return;
   $('#toast').classList.remove('show','undoable');
@@ -509,6 +511,7 @@ document.addEventListener('click',event=>{
   const i=Number(arg), e=session()[i];
   if(['split','day','next','prev','advance'].includes(action)) stopClock();
   switch(action) {
+    case 'purge-health':case 'purge-drafts':case 'purge-guest':case 'purge-audit':return clearPrivate(action.split('-')[1]);
     case 'today-panel':return todayPanel();
     case 'home-layout':return homeLayout();
     case 'workout-menu':return workoutMenu();
@@ -524,6 +527,7 @@ document.addEventListener('click',event=>{
     case 'migration':return migrationChecklist();
     case 'daily-copies':return dailyCopies();
     case 'verify-json':return verifyWorkoutFile();
+    case 'lift-config':return liftConfig(i);
     case 'rotate-lift':return shortRotation(i);
     case 'precise':return preciseLift(i);
     case 'exchange':return accessory(e,false,e);
@@ -669,18 +673,27 @@ main.addEventListener('change',event=>{
   if(event.target.id==='diary-date'&&event.target.value&&event.target.checkValidity()) {diaryDate=event.target.value;render();}
   if(event.target.id==='filter') { filter=event.target.value; render(); }
 });
-dialog.addEventListener('close',()=>{if(pendingHealth)setTimeout(receiveHealth,0);});
+dialog.addEventListener('close',()=>{if(!dialog.open)quickTracking=false;if(pendingHealth)setTimeout(receiveHealth,0);});
 dialog.addEventListener('click',event=>{
   if(event.target===dialog && !dialog.matches(':hover')&&(!prefs.guardTaps||!trackingLift))dialog.close();
 });
 $('header [data-action="settings"]').innerHTML=icon('settings',20);
+function bootRepflow(){
 installWorkoutGuard();showAvatar();refreshMass();restoreTimer();
 wakeScreen();
 tick();
 setInterval(tick,500);
 setInterval(()=>{
+  if($('#finish-live')&&finishTime())$('#finish-live').innerHTML=finishBanner();
   if($('[data-finish]'))$('[data-finish]').textContent=finishForecast();
   if($('.daily-tasks')&&!dialog.open)$('.daily-tasks').outerHTML=dueItems();
 },30000);
 render();
 lockScreen();dailyCopy();receiveHealth();initScreen();
+}
+if(shieldActive()||[coachKey,foodKey].some(k=>observed.get(k)?.startsWith(encryptedPrefix))){
+  document.body.inert=true;
+  openDevice().then(()=>{document.body.inert=false;bootRepflow();}).catch(()=>{
+    document.body.replaceChildren();document.body.inert=false;document.body.textContent='Could not open protected records. Keep this browser data intact. Reopen with the original profile and device key.';
+  });
+}else bootRepflow();

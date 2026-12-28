@@ -86,7 +86,7 @@ function preciseLift(i){
       const max=f.get('max')===''?null:+f.get('max'),mode=f.get('mode');
       if(loads.some(x=>!Number.isFinite(x)||x<0||x>2000||round(x)!==x)||loads.length&&loads[0]>(max??2000))return $('#error').textContent='Check the list and ceiling. Use kg with at most two decimals.';
       if(mode&&loadRule(e,week()).mode!=='regular')return $('#error').textContent='Select Handbook in progression settings before choosing a special pattern.';
-      (prefs.fine??={})[e.id]={loads,max,cut:+f.get('cut'),mode,setup:f.get('setup').trim()};
+      (prefs.fine??={})[e.id]={...c,loads,max,cut:+f.get('cut'),mode,setup:f.get('setup').trim()};
       prefs.overrides??={};delete prefs.overrides[key];
       if(f.get('kg')!=='')prefs.overrides[key]={kg:+f.get('kg'),reps:+f.get('reps')};
       storePrefs();dialog.close();render();toast('Load options saved');
@@ -102,7 +102,7 @@ function liftGrid(e,i,last,t,current,draft){
       const p=t?.parts?.[j]||t;
       return '<tr><td>'+(j+1)+'</td><td>'+preview(last,j)+'</td><td>'+(p?.side?methodLabel(p.side):p?displayLoad(p.kg)+' × '+p.reps:'—')+'</td><td>'+(draft[j]?displayLoad(draft[j][0])+' × '+draft[j][1]:preview(current,j))+'</td></tr>';
     }).join('')}</tbody></table>
-    ${prev?'<p>Last note · '+esc(prev)+'</p>':''}${conf?'<p>'+esc(conf)+'</p>':''}
+    ${last&&prefs.misses?.[detailId(last,last.week)]?'<p>Last miss · '+esc(prefs.misses[detailId(last,last.week)])+'</p>':''}${prev?'<p>Last note · '+esc(prev)+'</p>':''}${conf?'<p>'+esc(conf)+'</p>':''}
     ${plateau?'<p>Three flat sessions. Review a variation before changing your plan.</p>'+(e.choices?.length>1?btn('rotate-lift:'+i,'Plan a short rotation','textbutton'):btn('more:'+i,'Review alternatives','textbutton')):''}
     <div class="feature-grid">${available&&t&&!t.manual?btn('hit:'+i,'Hit all','primary')+(t.parts?.[0]?.side?'':btn('last-miss:'+i,'Missed last set','secondary')+btn('beat:'+i,'Exceeded','secondary')):''}
     ${draft.length?'':btn('log:'+i,'Custom entry','secondary')}${current?'':btn('train:'+i,'Track sets','secondary')}
@@ -114,7 +114,7 @@ function quickActual(i,miss){
   $('#vary').checked=true;$('#vary').onchange();
   for(let j=0;j<e.sets;j++){
     const p=t.parts?.[j]||t;
-    $('#dialog [name=kg'+j+']').value=displayLoad(p.kg);
+    $('#dialog [name=kg'+j+']').value=entryLoad(e,p.kg);
     $('#dialog [name=rep'+j+']').value=p.reps;
   }
   const input=$('#dialog [name=rep'+(e.sets-1)+']');
@@ -133,7 +133,7 @@ function liveShortcuts(e,n,saved,target){
   const copy=$('#repeat-set');
   if(copy)copy.onclick=()=>{
     fillSides(state.pendingMethods?.[detailId(e)]?.[n-1]);
-    $('#live-kg').value=displayLoad(saved[n-1][0]);$('#live-reps').value=saved[n-1][1];
+    $('#live-kg').value=entryLoad(e,saved[n-1][0]);$('#live-reps').value=saved[n-1][1];
     $('#live-kg').dispatchEvent(new Event('input',{bubbles:true}));
   };
 }

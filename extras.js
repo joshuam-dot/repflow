@@ -4,12 +4,16 @@ function programTools(){
 }
 function toolsHub(){
   const sections=[
+    ...(prefs.shortNav?[['Pages',[['program','calendar-days','Program'],['progress','trending-up','Progress'],['insights','activity','Insights']]]]:[]),
     ['Quick access',toolRows],
     ['Today',[['today-panel','calendar-days','Daily briefing'],['health-import','activity','Samsung Health'],['workout-menu','dumbbell','Workout setup'],['home-layout','layers','Home layout'],['patterns','clock-3','Recovery patterns'],['performance','trending-up','Performance'],['stockroom','book-open','Food & stock'],['migration','history','Phone transfer']]],
     ['Training',[['training-prefs','timer','Gym controls'],['routines','layers','Custom programs'],['future','calendar-days','Calendar & breaks'],['load-tool','weight','Adjustable weights'],['busy','repeat-2','Equipment in use'],['library','book-open','Exercise library']]],
     ['Activity & food',[['cardio','activity','Cardio & steps'],['intervals','timer','Intervals'],['recovery-day','clock-3','Recovery day'],['food-tools','book-open','Meal planning']]],
     ['Your progress',[['growth','target','Muscle dashboard'],['journey','trophy','My journey'],['history-search','history','Search & notebook'],['check-data','circle-check','Data checks']]]];
-  modal('More',sections.map(([heading,links])=>'<h3 class="spaced">'+heading+'</h3><div class="feature-grid">'+links.map(([id,glyph,n])=>btn(id,icon(glyph,17)+n,'toolbtn')).join('')+'</div>').join('')+
+  modal('More',sections.map(([heading,links],i)=>{
+    const grid='<div class="feature-grid">'+links.map(([id,glyph,n])=>btn(id,icon(glyph,17)+n,'toolbtn')).join('')+'</div>';
+    return prefs.collapseTools?'<details class="checklist" '+(!i?'open':'')+'><summary>'+heading+'</summary>'+grid+'</details>':'<h3 class="spaced">'+heading+'</h3>'+grid;
+  }).join('')+
     '<p class="hint">Tools work on this device. Include settings and nutrition in your encrypted export to keep activity, notes and food plans.</p>'+btn('transfer','Encrypted transfer','secondary wide'));
   $('[data-action="busy"]').onclick=busyEquipment;
 }

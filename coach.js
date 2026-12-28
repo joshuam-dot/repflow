@@ -5,7 +5,7 @@ const coachKey='repflow.coach.v1';
 const prefs={awake:false,sound:false,buzz:true,adaptive:false,profiles:[],gym:'',notes:{},dates:{},limits:{}};
 try { Object.assign(prefs,JSON.parse(localStorage.getItem(coachKey))); } catch {}
 function storePrefs() {
-  try { localStorage.setItem(coachKey,JSON.stringify(prefs));return true; }
+  try { return writeProfile(coachKey,prefs); }
   catch { toast('Device settings could not be saved');return false; }
 }
 const ratings=['Easy','Perfect','Difficult','Failed'];

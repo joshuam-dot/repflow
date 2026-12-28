@@ -128,7 +128,7 @@ function monthReport(offset=0) {
   modal('Monthly report',`<div class="weeknav"><h2>${localDay(s.month+'-01').toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h2><div>${btn('back-month',icon('chevron-left'),'icon','Earlier month')}${btn('next-month',icon('chevron-right'),'icon','Later month',offset===0)}</div></div>
     <div class="metrics">${[[s.count,'Workouts'],[s.records,'Records'],[fmtKg(kg),'Volume'],[duration?clockFormat(duration):'—','Time tracked']].map(([v,l])=>'<div><strong>'+v+'</strong>'+l+'</div>').join('')}</div>
     <p>${before?'Volume change · '+percent(kg/before-1):'No volume logged in the prior month.'} · ${trainingStats(rows).sets} sets</p>
-    <h3>Muscle balance · share of sets</h3>
+    ${yearActivity(s.month)}<h3>Muscle balance · share of sets</h3>
     <div class="balance">${muscles.map((m,i)=>`<div class="line"><b>${m}</b><progress max="${Math.max(1,trainingStats(rows).sets)}" value="${sets[i]}"></progress>${Math.round(100*sets[i]/Math.max(1,trainingStats(rows).sets))}%</div>`).join('')}</div>
     <h3>Push / pull strength</h3>
     ${group(0).length&&group(1).length?choose('Push',0)+choose('Pull',1)+'<p class="tip" id="ratio"></p><p class="hint">Compares peak estimates. Choose similar equipment and loading conventions. This ratio has no universal target.</p>':'<p>Log weighted sets of 1–10 reps on both Push and Pull days for this comparison.</p>'}`);

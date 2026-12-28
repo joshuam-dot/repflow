@@ -62,9 +62,9 @@ function coachDesk(){
     ][i]();
     $('#coach-output').innerHTML='<h3>'+options[i]+'</h3>'+(results.join('')||'<p>'+['No three-week plateau or held lift recorded.','Log the same lift twice to compare increases.','No recorded misses in recent logs.','Log your first working sets to get next-week priorities.','No recurring accessory shows a recent miss or plateau.','Tag at least two training dates as Cutting in Nutrition.','Add a strength goal from the lift menu.'][i]+'</p>');
   }
-  modal('Repflow Coach','<p>Based on your local logs for this plan through week '+week()+'. Pick a question or type a topic. Suggestions never change the plan.</p><label>Ask about your training<input id="coach-input" placeholder="Which lifts stalled?"></label><div class="pin-strip">'+options.map((t,i)=>btn('ask:'+i,t,'toolbtn')).join('')+'</div><div id="coach-output"></div>'+btn('muscle-plan','Review weekly muscle targets','secondary wide'),()=>answer(topic()));
+  modal('Repflow Coach','<p>Based on your local logs for this plan through week '+week()+'. Try a lift name, sleep, splits, pantry, protein for R100 or a time in minutes. Suggestions never change the plan.</p><label>Ask about your training<input id="coach-input" placeholder="What fits in 35 minutes?"></label><div class="pin-strip">'+options.map((t,i)=>btn('ask:'+i,t,'toolbtn')).join('')+'</div><div id="coach-output"></div>'+btn('muscle-plan','Review weekly muscle targets','secondary wide'),()=>localQuestion($('#coach-input').value)||answer(topic()));
   const topic=()=>{const q=$('#coach-input').value.toLowerCase();return Math.max(0,[/stall|stuck|plateau/,/improv|gain|strong/,/miss|strug|weak/,/next|priorit/,/access|replac|rotat/,/cut/,/goal/].findIndex(r=>r.test(q)));};
-  $('#coach-input').oninput=()=>answer(topic());dialog.querySelectorAll('[data-action^="ask:"]').forEach((b,i)=>b.onclick=()=>answer(i));answer(3);
+  $('#coach-input').oninput=()=>localQuestion($('#coach-input').value)||answer(topic());dialog.querySelectorAll('[data-action^="ask:"]').forEach((b,i)=>b.onclick=()=>answer(i));answer(3);
 }
 async function bodyPlus(){
   const measurements=await journalStore('measurements','getAll');

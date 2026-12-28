@@ -6,7 +6,7 @@ function stampResult(r,old){
   const date=prefs.logDates?.[clockId()];
   if(date&&date<=dateKey())r.time=+localDay(date);
 }
-const sameMachine=(e,r)=>!prefs.gymSpecific?.[e.id]||(r.gymId||'')===(prefs.gym||'');
+const sameMachine=(e,r)=>machineMatches(e,r);
 function profileResult(e,r,w){
   if(!r||sameMachine(e,r))return r;
   return records({...state,history:state.history.filter(x=>sameMachine(e,x))},e.id,w).previous;

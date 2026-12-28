@@ -108,7 +108,7 @@ function weeklyReview(w=latestWeek()||week()){
 function deload(w) {
   const list=plans[split()].flatMap((_,d)=>session(d,w)).filter(e=>!records(state,e.id,w).current&&!draftSets(state,e,w).length);
   modal('Lighter training week',`<h3>Week ${w} · ${split()}-day program</h3><p>Reduce previous working loads by about 10% and use the low end of the rep range. Equipment rounding may lower them further. Review each weight before lifting. No load is assigned without previous results.</p>
-    ${list.map(e=>`<label class="checkbox"><input type="checkbox" name="lift" value="${e.id}" checked>${esc(e.name)} · Day ${+e.id[2]+1}</label>`).join('')||'<p>No unstarted lifts in this week.</p>'}
+    ${list.map(e=>`<label class="checkbox"><input type="checkbox" name="lift" value="${e.id}" checked>${esc(e.name)} · Day ${+e.id[2]+1} · ${previewLight(e,w)}</label>`).join('')||'<p>No unstarted lifts in this week.</p>'}
     ${list.length?submit('Apply lighter loads'):''}
     ${btn('clear-rules','Clear this week’s coaching overrides','secondary wide')}`,data=>{
       for(const id of data.getAll('lift'))(prefs.rules??={})[id+'@'+w]='light';
