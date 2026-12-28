@@ -117,12 +117,26 @@ function validateBundle(data) {
     function validMeal(m){ok(typeof m.name==='string'&&num(m.qty)&&num(m.protein)&&num(m.kcal));}
     for(const [d,x] of Object.entries(f.days)){ok(iso(d)&&num(x.water)&&Array.isArray(x.items));x.items.forEach(validMeal);}
     f.meals.forEach(validMeal);
+    for(const p of f.prices||[])ok(typeof p.name==='string'&&typeof p.shop==='string'&&iso(p.date)&&num(p.rand)&&num(p.qty)&&p.qty>0);
+    for(const c of f.combos||[]){ok(typeof c.name==='string'&&Array.isArray(c.items));c.items.forEach(validMeal);}
     result.nutrition=f;
   }
   if(data.settings){
     const x=data.settings;checkTree(x);
     ok(Array.isArray(x.profiles)&&x.dates&&x.limits&&x.notes&&x.profiles.every(g=>/^\d+$/.test(g.key)&&g.gear));
     for(const plan of Object.values(x.dates))ok(iso(plan.date)&&num(plan.w)&&num(plan.d)&&/^\d\d:\d\d$/.test(plan.time));
+    for(const [d,m] of Object.entries(x.healthDays||{})){
+      ok(iso(d)&&m&&typeof m==='object');
+      for(const [k,v] of Object.entries(m))ok(Object.hasOwn(healthMetrics,k)&&num(v)&&v<=healthMetrics[k][1]);
+    }
+    if(x.pins)ok(Array.isArray(x.pins)&&x.pins.every(t=>typeof t==='string'));
+    if(x.nav)ok(Array.isArray(x.nav)&&x.nav.every(t=>typeof t==='string'));
+    for(const cfg of Object.values(x.fine||{})){
+      ok(['','top','sides'].includes(cfg.mode)&&Array.isArray(cfg.loads)&&cfg.loads.every(n=>num(n)&&n<=2000));
+      ok((cfg.max==null||num(cfg.max)&&cfg.max<=2000)&&(!cfg.mode||cfg.mode!=='top'||num(cfg.cut)&&cfg.cut>=1&&cfg.cut<=60));
+    }
+    for(const t of Object.values(x.overrides||{}))ok(num(t.kg)&&t.kg<=2000&&Number.isInteger(t.reps)&&t.reps>0&&t.reps<=999);
+    for(const a of Object.values(x.credits||{}))ok(Array.isArray(a)&&a.every(n=>num(n)&&n<=100));
     result.settings=x;
   }
   return result;
@@ -142,7 +156,7 @@ function transferCentre(){
 function encryptedFile(restore) {
   if(!crypto.subtle)return modal('Encryption unavailable','<p>Open Repflow in a secure browser.</p>');
   modal(restore?'Verify encrypted file':'Encrypted backup',`${restore?'<label>Repflow file<input type="file" name="bundle" required></label>':`<p>Includes both workout programs and saved sets. Choose any additional private records.</p>
-    ${[['nutrition','Food, check-ins and pantry'],['measurements','Body measurements'],['settings','Coaching, activity, journal, appearance and library']].map(([k,t])=>`<label class="checkbox"><input type="checkbox" name="${k}">${t}</label>`).join('')}`}
+    ${[['nutrition','Food, sleep, check-ins and pantry'],['measurements','Body measurements'],['settings','Coaching, health readings, activity, notes, appearance and library']].map(([k,t])=>`<label class="checkbox"><input type="checkbox" name="${k}">${t}</label>`).join('')}`}
     <label>Passphrase<input type="password" name="secret" required autocomplete="off" minlength="12"></label>
     ${restore?'':'<label>Repeat passphrase<input type="password" name="again" required autocomplete="off"></label><p>Use at least 12 characters. Save the passphrase separately. It cannot be recovered.</p>'}
     ${submit(restore?'Verify without restoring':'Encrypt and download')}`,async data=>{
@@ -159,9 +173,10 @@ function encryptedFile(restore) {
         await unseal(sealed,secret);
         if(!form.isConnected||!dialog.open)return;
         downloadBlob(new Blob([sealed],{type:'application/octet-stream'}),'repflow-'+dateKey()+'.rfbackup');prefs.lastExport=dateKey();storePrefs();
+        if(pack.nutrition&&pack.settings&&pack.measurements)localStorage.setItem('repflow.archive',JSON.stringify({date:dateKey(),step:Math.floor(state.history.length/25)}));
         dialog.close();toast('Encrypted file verified and downloaded');
       }else{
-        const restored=await unseal(await data.get('bundle').text(),secret);
+        if(data.get('bundle').size>20000000)throw Error();const restored=await unseal(await data.get('bundle').text(),secret);
         if(!form.isConnected||!dialog.open)return;
         const categories=[restored.settings?'device settings':'',restored.nutrition?'nutrition':'',restored.measurements?'measurements':''].filter(Boolean);
         modal('Integrity check passed',`${historyDiff(restored.workouts)}${selectiveButton(restored.workouts)}<p>Created ${restored.created} · ${restored.workouts.history.length} lifts · ${restored.workouts.accessories.length} accessories.</p>
@@ -173,6 +188,7 @@ function encryptedFile(restore) {
   });
 }
 async function restoreBundle(data) {
+  if(!allowReplace(data.workouts,data))return;
   const entries=[[key,data.workouts],[coachKey,data.settings],[foodKey,data.nutrition]].filter(([,v])=>v);
   const before=entries.map(([k])=>[k,localStorage.getItem(k)]);
   try{

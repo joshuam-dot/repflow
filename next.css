@@ -1,0 +1,66 @@
+:root:not(.studio-oled){--bg:#131416;--panel:#1c1e21;--border:#33363b;--muted:#b6b8be;--dim:#999da5}
+.lift:has(.set-grid){flex-wrap:wrap;row-gap:6px}
+.lift>.thumb{width:70px;border-radius:12px}
+.lift .details{min-width:90px}
+.lift .set-grid{width:100%;grid-column:1/-1;flex:0 0 100%;min-width:0;border-top:1px solid var(--border);padding-top:3px}
+.set-grid summary,dialog details summary{cursor:pointer;color:var(--muted);font-weight:600;font-size:13px;padding:8px 3px}
+.set-grid[open] summary{color:var(--orange)}
+.set-grid table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+.set-grid th,.set-grid td{text-align:left;padding:9px 3px;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.set-grid td:nth-child(3){color:var(--orange);font-weight:650}
+.set-grid p{font-size:13px;padding:8px 0}
+.set-grid .feature-grid{margin:12px 0 4px}
+.set-grid .feature-grid button{padding:5px;min-height:44px}
+.pin-strip{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0 4px}
+.pin-strip button{flex:auto;min-height:36px;font-size:12px}
+#nav-sort .line{padding:4px}
+#coach-output{margin:18px 0}
+#year-frame{display:grid;place-items:center;min-height:320px;background:radial-gradient(ellipse at bottom,#73391f,#151515 78%);border-radius:18px;color:#ff7c45;text-align:center}
+#year-frame p{font-size:21px;color:#fff}
+#year-frame strong{font:clamp(33px,11vw,53px) Anton, sans-serif;overflow-wrap:anywhere}
+.micro{display:flex;align-items:end;gap:4px;width:70%;height:60px;margin-right:10px}
+.micro span{flex:1;text-align:center;padding-top:6px;border-radius:4px;height:100%;font-size:12px;background:linear-gradient(to top,#ff783440 var(--h),transparent var(--h));border-bottom:2px solid var(--orange)}
+.micro+label{width:30%}
+.body-readings{color:#81848e;text-align:center;margin:14px auto}
+.body-readings svg{max-height:210px;margin:auto}
+#photo-reel{display:flex;gap:5px;flex-wrap:wrap}
+#photo-reel figure{margin:8px 0;flex:1 1 30%;font-size:12px}
+#photo-reel img{display:block;width:100%;height:180px;object-fit:contain;border-radius:8px;background:#111}
+#photo-reel .reel-single img{height:45dvh}
+#rf-hits button{justify-content:flex-start;text-align:left;overflow-wrap:anywhere}
+#dialog .plan-item,.pin-strip button{overflow-wrap:anywhere}
+@media(max-width:820px){.lift>.thumb{width:56px}.lift .details{min-width:0}.lift .set-grid summary{min-height:34px}.set-grid table{font-size:12px}}
+@media(max-width:390px){.lift>.thumb{width:50px}.set-grid .feature-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(prefers-reduced-motion:no-preference){
+ .studio-motion .set-grid[open] table,.studio-motion #coach-output,.studio-motion .reel-single{animation:rfIn .23s ease-out}
+ .studio-motion #year-frame div{animation:rfIn .65s ease-out}
+}
+@keyframes rfIn{from{opacity:.15;transform:translateY(8px)}to{opacity:1;transform:none}}
+:root.rf-light{color-scheme:light;--bg:#f3f4f6;--panel:white;--border:#d8dbe1;--white:#1f232a;--muted:#505761;--dim:#565e69;--green:#12654f;--warm:#ffede2;--orange:#b9400b!important}
+.rf-light :is(header,nav,.line,.plan-item,.modalhead,.panel,.rating button,.badge-card,.days button,.schedule,.target,.nextup,.day-card,.today-strip,.tip,.set-extra,.live-save,.daily-panel,.exercise-tools,.checklist,.session-tools,.food-meter,.weeknav .icon,.repcontrol .icon,[id=timer],.toggle,.toolbtn,.secondary,.logged,input,textarea,select){background-color:var(--panel);color:var(--white);border-color:var(--border)}
+.rf-light :is(.toolbtn,.secondary,.rating button,input,textarea,select){background:#f1f3f5}
+.rf-light :is(.log,.primary,.rating button.chosen){color:white;background:#b9400b}
+.rf-light .hero{color:#fff}
+.rf-light :is(.badge-card,.profile-id,.live-target,.tip,.plan-item,.badge-card h3,.nextup,.lift-note,label,.logged,.daily-tasks,.today-strip,.day-card){color:var(--white);background:var(--bg)}
+.rf-light nav .active,.rf-light .days .active{color:var(--orange);background:#fff3ed}
+.rf-light .hero .kicker{color:#ffa06e}
+.rf-light .brand{color:var(--white)}
+.rf-light .day-brief .line{background:transparent}
+.rf-light :is(.brief-stats>span,.brief-link,.checklist summary,.days button small,.days button strong,.day-brief b,.repcontrol span,.set-grid summary,.rating button:not(.chosen)){color:#363f4c}
+.rf-light :is(.toggle .active,.presets .active,.days button.active,.days button.active strong,.days button.active small){color:#fff;background:#ab3806}
+.rf-light #timer{background:#fff;color:#21252b;border-color:#d2d6dc}
+.rf-light .days button.active{color:white;background:#ab3806}
+.rf-light .days button.active :is(strong,small,svg){color:#fff;background:transparent}
+.set-grid img.station-preview{width:100%;max-height:225px;object-fit:contain;border-radius:12px;background:#101113}
+.rf-light .day-brief{background:linear-gradient(120deg,#ffebe2,#fff 75%)}
+.rf-light :is(.plan-item,.day-brief,.field,.checklist) .line{background:transparent}
+.rf-light .check-pill{background:#daeee4;color:#164e35}
+.rf-light :is(.feature-grid .toolbtn,.kg-keys button,.stepper button,.quick-reps button,.live-save .secondary,.one-hand .live-save,.immersive .live-top,.live-inputs,.saved-sets,.set-extra,.rg-chip,.exercise-tools .toolbtn){background:#edf0f4;color:#18212c}
+.rf-light .lift .actions button.primary,.rf-light .lift .actions .log{color:#fff}
+.rf-light :is(.log,.primary):active{background:#922e05}
+.rf-light :is(.secondary,.toolbtn):hover{background:#fbe4d7;color:#7e310a}
+.rf-light :is(.day-brief,.hero,.badge-card) .line{background:transparent}
+.rf-light .micro span{color:#202329}
+.rf-light .tip{background:#fff3ed}
+.rf-light .plan-item,.rf-light .plan-item b{color:#252a32}
+.rf-light #toast{background:#1b1e21;color:#fff}

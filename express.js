@@ -184,5 +184,5 @@ function photoPanel(e){
     if(!file||!box.isConnected)return;
     const img=new Image(),url=URL.createObjectURL(file);img.className='move-img';img.alt='Your setup';img.onload=img.onerror=()=>URL.revokeObjectURL(url);img.src=url;box.append(img);
   }).catch(()=>{});
-  $('[data-action=remove-station]').onclick=async()=>{try{await journalStore('illustrations','delete',key);box.replaceChildren();}catch{journalError();}};
+  $('[data-action=remove-station]').onclick=async()=>{try{await journalStore('illustrations','delete',key);box.replaceChildren();document.querySelectorAll('.station-preview').forEach(img=>img.remove());}catch{journalError();}};
 }

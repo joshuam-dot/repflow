@@ -22,17 +22,15 @@ import java.util.*;
 import org.json.*;
 
 public final class HealthActivity extends Activity {
-    private static final String STEPS = "android.permission.health.READ_STEPS";
-    private static final String SLEEP = "android.permission.health.READ_SLEEP";
+    private final CheckBox[] choices=new CheckBox[HealthReader.permissions.length];
+    private HealthReader reader;
+    private int generation;
+    private String prefix="android.permission.health.";
     private static final String SITE = "https://joshuam-dot.github.io/repflow/";
-    private final Map<String, long[]> days = new TreeMap<>();
-    private final List<String> errors = new ArrayList<>();
     private LinearLayout body;
     private TextView status, results;
     private Button read, send, download;
-    private CheckBox steps, sleep;
     private String payload;
-    private int pending;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private TextView text(String s,int size,int color){
         TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(color);
@@ -43,8 +41,8 @@ public final class HealthActivity extends Activity {
         v.setMinHeight(dp(54));body.addView(v,new LinearLayout.LayoutParams(-1,-2));return v;
     }
     private CheckBox toggle(String title){
-        CheckBox v=new CheckBox(this);v.setText(title);v.setChecked(true);body.addView(v);
-        v.setOnCheckedChangeListener((box,on)->clearPreview());return v;
+        CheckBox v=new CheckBox(this);v.setText(title);v.setChecked(false);v.setSaveEnabled(false);body.addView(v);
+        v.setOnCheckedChangeListener((box,on)->{if(send!=null)clearPreview();});return v;
     }
     @Override protected void onCreate(Bundle saved){
         super.onCreate(saved);
@@ -55,101 +53,102 @@ public final class HealthActivity extends Activity {
         int orange=Color.rgb(255,122,66),light=Color.rgb(205,207,213);
         text("REPFLOW    /    ANDROID",14,orange).setTypeface(Typeface.DEFAULT_BOLD);
         text("Samsung Health",28,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
-        text("Allow Samsung Health to write steps and sleep in Health Connect. Open Samsung Health to sync your watch first.",16,light);
+        text("Allow Samsung Health to write the categories you select in Health Connect. Open Samsung Health to sync your watch first.",16,light);
         text("Privacy",19,Color.WHITE);
-        text("Reads selected Samsung totals for the last 14 days only when you tap Read. No internet access, background polling, analytics or writes to Health Connect. Revoke access in Android settings at any time.",15,light);
-        text("The preview stays in memory. Open in Repflow passes totals to Chrome in a link fragment. It may appear in browser history. Save a file instead to avoid a link. Imported values stay on this device unless you include them in an encrypted transfer.",14,light);
-        steps=toggle("Steps · local calendar days");
-        sleep=toggle("Sleep · noon to noon, labelled by end day");
+        text("Reads selected Samsung summaries for the last 14 days only when you tap Read. No internet access, background polling, analytics or writes to Health Connect. Revoke access in Android settings at any time.",15,light);
+        text("The preview stays in memory. Transfers are encrypted with a fresh code. Keep it private. Links may remain in Chrome history. Data you approve is saved locally in Repflow. Personal cloud copies require separate opt-in. No data is sold or used for advertising.",14,light);
+        text("Averages are daily. Workout pulse and sleep stages use the longest available session per day. Turn on both heart rate and exercise times to see workout pulse.",14,light);
+        for(int i=0;i<choices.length;i++){choices[i]=toggle(HealthReader.labels[i]);if(i<2)choices[i].setChecked(true);}
         read=button("Read Health Connect",v->request());
         button("Open Health Connect settings",v->{
             try{startActivity(new Intent("android.health.connect.action.HEALTH_HOME_SETTINGS"));}
             catch(Exception e){status.setText("Search Android settings for Health Connect.");}
         });
-        status=text("Review totals before opening Repflow.",15,orange);
-        send=button("Open in Repflow",v->{
+        status=text("Review totals before opening Repflow.",15,orange);status.setSaveEnabled(false);
+        send=button("Open encrypted preview in Repflow",v->{
             if(payload==null)return;
             try{
                 Intent open=new Intent(Intent.ACTION_VIEW,Uri.parse(SITE+"#rf-health="+Uri.encode(payload)));
                 open.setPackage("com.android.chrome");startActivity(open);
-            }catch(Exception e){status.setText("Chrome is unavailable. Save the file and import it from Repflow instead.");}
+            }catch(Exception e){status.append("\nChrome is unavailable. Save the file and import it instead.");}
         });
-        download=button("Save local JSON file",v->{
+        download=button("Save encrypted file",v->{
             if(payload!=null)startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("application/json").putExtra(Intent.EXTRA_TITLE,"repflow-health-"+LocalDate.now()+".json"),22);
         });
-        results=text("",16,Color.WHITE);clearPreview();
+        results=text("",16,Color.WHITE);results.setSaveEnabled(false);clearPreview();button("Clear preview and code",v->{busy(false);clearPreview();});
     }
     private void clearPreview(){
-        days.clear();errors.clear();payload=null;send.setVisibility(View.GONE);download.setVisibility(View.GONE);results.setText("");
+        generation++;if(reader!=null)reader.stop();reader=null;
+        payload=null;send.setVisibility(View.GONE);download.setVisibility(View.GONE);results.setText("");status.setText("Select the data you want to read.");
     }
     private void request(){
-        clearPreview();List<String> need=new ArrayList<>();
-        if(!steps.isChecked()&&!sleep.isChecked()){status.setText("Select steps or sleep.");return;}
-        if(steps.isChecked()&&!granted(STEPS))need.add(STEPS);
-        if(sleep.isChecked()&&!granted(SLEEP))need.add(SLEEP);
+        clearPreview();List<String> need=new ArrayList<>();boolean requested=false;
+        for(int i=0;i<choices.length;i++)if(choices[i].isChecked()){
+            requested=true;String key=prefix+HealthReader.permissions[i];
+            if(checkSelfPermission(key)!=PackageManager.PERMISSION_GRANTED)need.add(key);
+        }
+        if(!requested){status.setText("Choose at least one category.");return;}
+        if(choices[4].isChecked()&&!choices[3].isChecked()){status.setText("Exercise times require heart rate. Choose both or untick exercise times.");return;}
         if(need.isEmpty())fetch();else requestPermissions(need.toArray(new String[0]),21);
     }
-    private boolean granted(String permission){return checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED;}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(code,permissions,grants);if(code==21)fetch();
     }
+    private void busy(boolean running){read.setEnabled(!running);for(CheckBox c:choices)c.setEnabled(!running);}
     private void fetch(){
-        clearPreview();status.setText("Reading Samsung Health…");
-        boolean s=steps.isChecked()&&granted(STEPS),h=sleep.isChecked()&&granted(SLEEP);
-        if(steps.isChecked()&&!s)errors.add("Steps access not granted.");
-        if(sleep.isChecked()&&!h)errors.add("Sleep access not granted.");
-        pending=(s?1:0)+(h?1:0);
-        if(pending==0){status.setText("Allow the selected permissions under Health Connect → App permissions.");return;}
-        read.setEnabled(false);steps.setEnabled(false);sleep.setEnabled(false);
-        if(s)query(StepsRecord.STEPS_COUNT_TOTAL,0);
-        if(h)query(SleepSessionRecord.SLEEP_DURATION_TOTAL,1);
-    }
-    private void query(AggregationType<Long> metric,int index){
-        LocalDateTime end=LocalDate.now().plusDays(1).atStartOfDay().minusHours(index==0?0:12);
-        try{
-            LocalTimeRangeFilter filter=new LocalTimeRangeFilter.Builder().setStartTime(end.minusDays(14)).setEndTime(end).build();
-            AggregateRecordsRequest<Long> request=new AggregateRecordsRequest.Builder<Long>(filter).addAggregationType(metric)
-                .addDataOriginsFilter(new DataOrigin.Builder().setPackageName("com.sec.android.app.shealth").build()).build();
-            getSystemService(HealthConnectManager.class).aggregateGroupByPeriod(request,Period.ofDays(1),getMainExecutor(),
-             new OutcomeReceiver<List<AggregateRecordsGroupedByPeriodResponse<Long>>,HealthConnectException>(){
-                public void onResult(List<AggregateRecordsGroupedByPeriodResponse<Long>> rows){
-                    for(AggregateRecordsGroupedByPeriodResponse<Long> row:rows){
-                        Long n=row.get(metric);if(n==null||n<0||index==1&&(n==0||n>86400000L))continue;
-                        String date=row.getStartTime().toLocalDate().plusDays(index).toString();
-                        days.computeIfAbsent(date,k->new long[]{-1,-1})[index]=n;
-                    }
-                    finishQuery();
+        clearPreview();int id=generation;
+        boolean[] on=new boolean[choices.length];List<String> denied=new ArrayList<>();
+        for(int i=0;i<on.length;i++){
+            on[i]=choices[i].isChecked()&&checkSelfPermission(prefix+HealthReader.permissions[i])==PackageManager.PERMISSION_GRANTED;
+            if(!on[i]&&choices[i].isChecked())denied.add(HealthReader.labels[i]);
+        }
+        busy(true);status.setText("Reading Samsung Health…");
+        reader=new HealthReader(this,(list,info)->{
+            if(id!=generation)return;
+            String message=info+(denied.isEmpty()?"":" Not granted · "+String.join(", ",denied)+".");
+            if(list.length()==0){busy(false);status.setText(message+" No data. Check permissions and Samsung Health sync.");return;}
+            try{
+                StringBuilder display=new StringBuilder();
+                String[] keys={"steps","minutes","light","deep","rem","resting","pulse","workBpm","kg","active","km"};
+                String[] titles={"steps","sleep min","light min","deep min","REM min","rest bpm","mean bpm","workout bpm","kg","active kcal","km"};
+                for(int i=list.length()-1;i>=0;i--){
+                    JSONObject row=list.getJSONObject(i);
+                    display.append(row.getString("date")).append("\n");
+                    for(int j=0;j<keys.length;j++)if(row.has(keys[j]))display.append(row.get(keys[j])).append(" ").append(titles[j]).append("   ");
+                    display.append("\n\n");
                 }
-                public void onError(HealthConnectException e){failure(index);}
-             });
-        }catch(RuntimeException e){failure(index);}
+                String raw=new JSONObject().put("repflowHealth",1).put("rows",list).toString();
+                status.setText("Encrypting…");
+                new Thread(()->{
+                    try{
+                        String[] output=HealthReader.sealed(raw);
+                        runOnUiThread(()->{
+                            if(id!=generation||isDestroyed())return;
+                            busy(false);payload=output[1];results.setText(display.toString());
+                            status.setText(message+" Review "+list.length()+" days below. Today may be incomplete. Enter this transfer code in Repflow.\n\n"+output[0].replaceAll("(.{4})(?!$)","$1 ")+"\n\nKeep the code separate from the file. This preview clears after five minutes away.");
+                            send.setVisibility(View.VISIBLE);download.setVisibility(View.VISIBLE);
+                        });
+                    }catch(Exception ex){runOnUiThread(()->{if(id==generation){busy(false);status.setText("Could not encrypt. No data sent.");}});}
+                }).start();
+            }catch(JSONException ex){busy(false);status.setText("Unable to prepare data.");}
+        });
+        reader.read(on);
     }
-    private void failure(int index){errors.add((index==0?"Steps":"Sleep")+" unavailable. Check permission and Samsung Health sync.");finishQuery();}
-    private void finishQuery(){
-        if(--pending!=0||isFinishing()||isDestroyed())return;
-        read.setEnabled(true);steps.setEnabled(true);sleep.setEnabled(true);
-        String info=String.join(" ",errors);
-        if(days.isEmpty()){status.setText(info+" No Samsung records found. Check sync and try again.");return;}
-        try{
-            JSONArray rows=new JSONArray();StringBuilder display=new StringBuilder();
-            for(Map.Entry<String,long[]> e:days.entrySet()){
-                long[] n=e.getValue();JSONObject row=new JSONObject().put("date",e.getKey());
-                String line=e.getKey();
-                if(n[0]>=0){row.put("steps",n[0]);line+="   "+n[0]+" steps";}
-                if(n[1]>=0){long minutes=Math.round(n[1]/60000.0);row.put("minutes",minutes);line+="   "+minutes/60+"h "+minutes%60+"m";}
-                display.insert(0,line+"\n\n");rows.put(row);
-            }
-            payload=new JSONObject().put("repflowHealth",1).put("rows",rows).toString();
-            results.setText(display.toString());status.setText(info+" Review "+rows.length()+" days. Today may be incomplete.");
-            send.setVisibility(View.VISIBLE);download.setVisibility(View.VISIBLE);
-        }catch(JSONException e){status.setText("Unable to prepare totals.");}
+    private final android.os.Handler timer=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable expire=()->{busy(false);clearPreview();};
+    @Override protected void onStop(){
+        super.onStop();timer.removeCallbacks(expire);timer.postDelayed(expire,300000L);
+    }
+    @Override protected void onStart(){super.onStart();timer.removeCallbacks(expire);}
+    @Override protected void onDestroy(){
+        timer.removeCallbacks(expire);generation++;if(reader!=null)reader.stop();payload=null;super.onDestroy();
     }
     @Override protected void onActivityResult(int request,int code,Intent data){
         super.onActivityResult(request,code,data);
         if(request!=22||code!=RESULT_OK||data==null||data.getData()==null||payload==null)return;
         try(OutputStream out=getContentResolver().openOutputStream(data.getData())){
-            out.write(payload.getBytes(StandardCharsets.UTF_8));status.setText("Saved. In Repflow choose More → Samsung Health. Keep the file private.");
-        }catch(Exception e){status.setText("Could not save this file.");}
+            out.write(payload.getBytes(StandardCharsets.UTF_8));status.append("\nSaved. Import in More → Samsung Health.");
+        }catch(Exception e){status.append("\nCould not save this file.");}
     }
 }

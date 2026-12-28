@@ -90,7 +90,7 @@ function train(index) {
     <div class="setheading"><h3>Set ${n+1} of ${e.sets}</h3><div class="set-dots" aria-hidden="true">${Array.from({length:e.sets},(_,j)=>'<i class="'+(j<n?'finished':j===n?'active':'')+'"></i>').join('')}</div></div>
     ${target?`<p class="live-target">Target · ${target.assisted?displayLoad(target.kg)+' '+unit()+' assistance':weightText(target.kg)} × ${target.reps} reps${target.manual?" · check equipment":""}</p>`:''}
     <div class="live-inputs">${stepInput('kg',(loadRule(e,week()).mode==='assisted'?'Assistance':'Weight')+' ('+unit()+')',displayLoad(kg),displayLoad(2000),displayLoad(gearFor(e)?.step||e.step))}${stepInput('reps',e.name==='Dumbbell Lunges'?'Reps per leg':'Reps',reps,999,1)}</div>
-    ${setControls(e,index)}${quickReps('live')}
+    ${n?'<button type="button" class="textbutton" id="repeat-set">Copy last set</button>':''}${setControls(e,index)}${quickReps('live')}
     <p class="hint">Use 0 reps for a missed set. Enter added weight for bodyweight lifts, or weight per hand for dumbbells.</p>
     ${final?rirControl():''}
     ${final?'<label class="checkbox"><input type="checkbox" name="hold"> Repeat instead of increasing next week</label>':''}
@@ -119,7 +119,7 @@ function train(index) {
     if(finished) liftComplete(index);
     else train(index);
   });
-  bindMethods();rememberForm('set-'+(prefs.pounds?'lb-':'')+detailId(e)+'-'+n);bindLive(e,index,saved);watchLive(e,index);
+  rememberScreen("train",e);bindMethods();rememberForm('set-'+(prefs.pounds?'lb-':'')+detailId(e)+'-'+n);bindLive(e,index,saved);watchLive(e,index);liveShortcuts(e,n,saved,target);
   dialog.classList.toggle('one-hand',!!prefs.oneHand);
   dialog.classList.toggle('immersive',!!prefs.full);
   $('#auto-rest').onchange=event=>setLiftRest(e,event.target.value);

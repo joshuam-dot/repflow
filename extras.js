@@ -4,6 +4,7 @@ function programTools(){
 }
 function toolsHub(){
   const sections=[
+    ['Quick access',toolRows],
     ['Today',[['today-panel','calendar-days','Daily briefing'],['health-import','activity','Samsung Health'],['workout-menu','dumbbell','Workout setup'],['home-layout','layers','Home layout'],['patterns','clock-3','Recovery patterns'],['performance','trending-up','Performance'],['stockroom','book-open','Food & stock'],['migration','history','Phone transfer']]],
     ['Training',[['training-prefs','timer','Gym controls'],['routines','layers','Custom programs'],['future','calendar-days','Calendar & breaks'],['load-tool','weight','Adjustable weights'],['busy','repeat-2','Equipment in use'],['library','book-open','Exercise library']]],
     ['Activity & food',[['cardio','activity','Cardio & steps'],['intervals','timer','Intervals'],['recovery-day','clock-3','Recovery day'],['food-tools','book-open','Meal planning']]],

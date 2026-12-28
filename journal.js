@@ -1,6 +1,6 @@
 'use strict';
 
-// Separate local database. Nothing in the journal goes through the sync or export code.
+// Photos remain local. Measurements can be included in encrypted backups.
 let journalDB,photoURLs=[];
 function openJournalDB() {
   if(!journalDB) journalDB=new Promise((resolve,reject)=>{
@@ -73,7 +73,7 @@ async function gallery() {
   const keys=(await journalStore('photos','getAllKeys')).reverse();
   modal('Progress photos',`${journalWarning}
     <label>Photo date<input type="date" name="date" required value="${dateKey()}" max="${dateKey()}"></label>
-    ${imageGuide()}<label>Choose a photo<input type="file" name="photo" required accept="image/jpeg,image/png,image/webp"></label>
+    ${btn('photo-story','Private slideshow','secondary wide')}<label>Nutrition phase<select name="phase">${['Maintenance','Cutting','Bulking'].map(t=>'<option '+(food.mode===t?'selected':'')+'>'+t+'</option>').join('')}</select></label>${imageGuide()}<label>Choose a photo<input type="file" name="photo" required accept="image/jpeg,image/png,image/webp"></label>
     ${submit('Save to this device')}${keys.length>=2?btn('compare-photos','Compare side by side','secondary wide')+btn('wipe','Before & after slider','secondary wide'):''}
     <div class="gallery">${keys.map((key,i)=>`<div><img loading="lazy" alt="Progress photo ${i+1}"><div class="row"><span></span>${btn('remove-photo:'+i,icon('trash-2',16),'icon','Delete photo')}</div></div>`).join('')}</div>`,async data=>{
       const file=data.get('photo');
@@ -81,7 +81,7 @@ async function gallery() {
       const submitButton=dialog.querySelector('[type=submit]');
       submitButton.disabled=true;
       try {
-        await journalStore('photos','put',{file,date:data.get('date'),view:data.get('view')},Date.now());
+        await journalStore('photos','put',{file,date:data.get('date'),view:data.get('view'),phase:data.get('phase')},Date.now());
         prefs.photoMonth=monthKey();storePrefs();render();
         if(dialog.open && submitButton.isConnected) await gallery();
       } catch {submitButton.disabled=false;journalError();}

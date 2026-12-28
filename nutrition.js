@@ -26,7 +26,7 @@ function nutritionPage() {
   return `<div class="sectiontitle"><h1>Nutrition</h1><div class="weeknav"><div>${btn('food-prev',icon('chevron-left'),'icon','Previous date')}
     <input id="diary-date" type="date" value="${diaryDate}" max="${dateKey()}" min="2000-01-01" aria-label="Diary date">
     ${btn('food-next',icon('chevron-right'),'icon','Next date',diaryDate>=dateKey())}</div></div></div>
-    ${kitchenLinks()}<div class="analysis-links">${btn('stockroom','Food & stock','toolbtn')}${btn('health-import','Samsung Health','toolbtn')}</div><div class="analysis-links">${btn('food-tools','Meal planning & budget','toolbtn')}${btn('fast-food','Quick calories & protein','toolbtn')}</div><div class="food-grid"><div>
+    ${btn('market','Kitchen, prices & weekly diary','secondary wide')}${kitchenLinks()}<div class="analysis-links">${btn('stockroom','Food & stock','toolbtn')}${btn('health-import','Samsung Health','toolbtn')}</div><div class="analysis-links">${btn('food-tools','Meal planning & budget','toolbtn')}${btn('fast-food','Quick calories & protein','toolbtn')}</div><div class="food-grid"><div>
       <section class="panel"><div class="line"><h2>${esc(plan)}</h2>${btn('food-plan',icon('target',16)+'Targets','textbutton')}</div>
       ${meter('Energy',sum('kcal'),'kcal','kcal')}${meter('Protein',sum('protein'),'protein','g')}${macros.map(k=>meter(k[0].toUpperCase()+k.slice(1),sum(k),k,'g')).join('')}
       ${today.items.some(x=>macros.some(k=>x[k]==null))?'<p class="hint">Some entries lack macro values. Totals count known values only.</p>':''}

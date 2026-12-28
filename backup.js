@@ -50,7 +50,7 @@
         ...(body?{'Content-Type':'application/json'}:{})},
       signal:AbortSignal.timeout(25000),body:body?JSON.stringify(body):undefined
     });
-    if(response.status===404 && path===file && !body) return null;
+    if(response.status===404 && (path===file||path===personalFile) && !body) return null;
     if(response.status===409 || response.status===422) throw failure('The cloud copy changed. Review it before continuing.');
     if(response.status===404) throw failure('No access to repflow-backups. In Chrome, sign in as joshuam-dot and select only repflow-backups when creating the token.');
     if(response.status===401) throw failure('GitHub rejected the token. Reconnect with a new token from joshuam-dot.');
@@ -155,7 +155,7 @@
   }
   function connect() {
     modal('Set up cloud backup',`
-      <p>Sign in to GitHub in Chrome as <strong>joshuam-dot</strong>. Your private backup includes both plans, lifts, ratings, goals, supersets and accessories. Photos, nutrition, check-ins, measurements and exercise notes stay on your device.</p>
+      <p>Sign in to GitHub in Chrome as <strong>joshuam-dot</strong>. Your private backup includes both plans, lifts, ratings, goals, supersets and accessories. This workout file excludes photos, nutrition, health and notes. Personal copies are a separate opt-in under Security.</p>
       <a class="token-link" href="https://github.com/joshuam-dot/repflow-backups" target="_blank" rel="noopener noreferrer">Check access to repflow-backups</a>
       <p class="hint">If you see 404, check your GitHub account in Chrome. Switch to joshuam-dot before continuing.</p>
       <ol class="cloud-steps">
@@ -216,6 +216,7 @@
     const restore=$('[data-action="cloud-restore"]');
     if(restore) restore.onclick=()=>modal('Replace local workouts?',`<p>Load ${data.history.length} lifts and both plans from this backup? ${revision?'The selected version will also become your latest cloud copy.':''}</p>${submit('Confirm restore')}`,()=>{
       operation(async()=>{
+        if(!allowReplace(data))return;
         archiveWorkouts(localStorage.getItem(key),JSON.stringify(data));
         localStorage.setItem(key,JSON.stringify(data));
         stopClock(); state=data; storageOK=true; filter=''; render();
@@ -280,10 +281,88 @@
     if(action==='cloud-disconnect') modal('Disconnect this device?',`
       <p>Automatic uploads will stop. Local workouts and previous cloud backups will remain. You can also revoke the token in GitHub settings.</p>${submit('Disconnect')}`,()=>operation(async()=>{
         await storage('remove');
-        link=null; conflict=queued=false; problem=''; dialog.close(); toast('Disconnected');
+        pausePersonal();link=null; conflict=queued=false; problem=''; dialog.close(); toast('Disconnected');
       }));
   });
-  window.repflowCloud={changed,panel,health};
+  const personalFile='/contents/personal.rfbackup';
+  let unlocked=null,info='Off · no automatic personal uploads this session',uploading=false;
+  function pausePersonal(reason){
+    if(unlocked){
+      unlocked=null;info=reason||'Paused · unlock again for automatic personal backups';
+      if($('#personal-state'))$('#personal-state').textContent=info;
+      if($('#archive-status'))$('#archive-status').textContent=info;
+    }
+  }
+  async function snapshotPersonal(){
+    if(!storageOK||conflict||!link)throw failure('Review workout storage or cloud conflict first.');
+    const pack={workouts:validate(state),created:dateKey(),nutrition:food,settings:prefs,measurements:await journalStore('measurements','getAll')};
+    return JSON.stringify(validateBundle(pack));
+  }
+  async function sendPersonal(u,raw){
+    if(uploading||unlocked!==u||document.hidden||$('#privacy-screen'))return;
+    uploading=true;
+    try{
+      const hash=await digest(raw);if(hash===u.hash)return;
+      const data=await sealData(JSON.parse(raw),u.secret);
+      if(data.length>850000)throw failure('Personal file too large. Download a local archive instead.');
+      await unseal(data,u.secret);
+      const active=link,token=await reveal(active);await verify(token);
+      if((await storage('read'))?.session!==u.session||link?.session!==u.session)throw failure('Connection changed. Review again.');
+      if(unlocked!==u||document.hidden||$('#privacy-screen'))return;
+      const result=await request(token,personalFile,{message:'Save encrypted Repflow archive',content:toBase64(data),...(u.sha?{sha:u.sha}:{})});
+      if(!result?.content?.sha)throw Error();
+      if(unlocked!==u)return;
+      u.sha=result.content.sha;u.hash=hash;
+      info=(u.auto?'Auto active while open':'Saved once')+' · '+date(Date.now());
+      if(!u.auto)unlocked=null;
+      if($('#archive-status'))$('#archive-status').textContent=info;
+      if($('#personal-state'))$('#personal-state').textContent=info;
+    }catch(e){pausePersonal(message(e));if($('#personal-state'))$('#personal-state').textContent=info;}
+    finally{uploading=false;}
+  }
+  setInterval(async()=>{
+    const u=unlocked;
+    if(!u?.auto||uploading||document.hidden||!navigator.onLine||$('#privacy-screen'))return;
+    try{await sendPersonal(u,await snapshotPersonal());}catch{pausePersonal('Could not verify local data. Upload paused.');}
+  },30000);
+  function personal(){
+    if(!link)return modal('Connect backup first','<p>Personal backups use your existing private Repflow connection. Connecting also enables regular workout backups.</p>'+btn('cloud','Review connection','secondary wide'));
+    modal('Personal backup',`<p id="personal-state">${esc(info)}</p>
+      <p>Encrypted with your passphrase before upload. Includes both workout programs, nutrition, health, measurements, notes and settings. GitHub retains previous versions. Photos and credentials stay here. Keep a separate copy of your passphrase.</p>
+      ${unlocked?btn('personal-stop','Pause automatic uploads','secondary wide'):''}
+      <label>Backup passphrase<input type="password" autocomplete="off" name="password" minlength="12" required></label>
+      <label>Repeat passphrase<input type="password" autocomplete="off" name="repeat" required></label>
+      <label class="checkbox"><input type="checkbox" name="auto"> Auto-save changes while open. Switching apps, idle timeout and closing pause uploads.</label>
+      ${submit('Compare before saving')}`,async f=>{
+        const active=link,box=$('#dialog [name=password]'),secret=f.get('password');
+        box.value='';$('#dialog [name=repeat]').value='';
+        if(secret!==f.get('repeat'))return $('#error').textContent='Passphrases do not match.';
+        pausePersonal();
+        try{
+          const token=await reveal(active);await verify(token);
+          const remote=await request(token,personalFile);
+          if(remote&&(!remote.sha||!remote.content||remote.size>850000))throw failure('Unable to verify the cloud file. No changes made.');
+          const text=remote?decoder.decode(decodeBytes(remote.content)):'';
+          const other=remote?await unseal(text,secret):null;
+          const raw=await snapshotPersonal(),local=JSON.parse(raw);
+          if(!box.isConnected||!dialog.open||document.hidden||$('#privacy-screen'))return;
+          const describe=x=>x.workouts.history.length+' lifts · '+Object.keys(x.nutrition?.days||{}).length+' diary days · '+(x.measurements?.length||0)+' measurements';
+          modal('Compare personal copies','<p data-private-review>This device · '+describe(local)+'</p>'+(other?'<p>Cloud · '+other.created+' · '+describe(other)+'</p>'+historyDiff(other.workouts)+btn('get-personal','Download encrypted cloud copy','secondary wide'):'<p>No personal archive yet.</p>')+
+            '<p>Saving makes this device the latest version. '+(f.has('auto')?'Automatic uploads will run during this session.':'Save once only.')+'</p><label class="checkbox"><input type="checkbox" required> I have kept my passphrase and reviewed both copies</label>'+submit('Save encrypted copy'),async()=>{
+              if(link?.session!==active.session||$('#privacy-screen')||document.hidden||uploading)return $('#error').textContent='Wait and compare again.';
+              const u={session:active.session,sha:remote?.sha,secret,auto:f.has('auto')};
+              unlocked=u;info='Saving…';securityCentre();await sendPersonal(u,raw);if($('#space-left'))securityCentre();
+          });
+          const get=$('[data-action=get-personal]');
+          if(get)get.onclick=()=>downloadBlob(new Blob([text],{type:'application/octet-stream'}),'repflow-cloud-'+other.created+'.rfbackup');
+        }catch(e){if(box.isConnected)$('#error').textContent=e.public?message(e):'Could not verify your data. Check your passphrase and connection. No upload made.';}
+    });
+    const stop=$('[data-action=personal-stop]');if(stop)stop.onclick=()=>{pausePersonal();securityCentre();};
+  }
+  dialog.addEventListener('close',()=>{
+    if(!dialog.open&&dialog.querySelector('[data-private-review]'))dialog.replaceChildren();
+  });
+  window.repflowCloud={changed,panel,health,personal,pausePersonal,personalStatus:()=>info};
   const indicator=document.createElement('button');
   indicator.id='cloud-state';
   indicator.dataset.action='cloud';

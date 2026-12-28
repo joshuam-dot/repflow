@@ -41,7 +41,7 @@ async function recoveryList() {
         <p class="hint">Latest entries in this copy</p>${w.history.slice(-4).map(r=>'<p>'+esc(r.name)+' · W'+r.week+' · '+summary(r)+'</p>').join('')}
         ${submit('Confirm restore')}${btn('recovery','Cancel','secondary wide')}`,()=>{
           const previous=structuredClone(state);
-          stopClock();state=validate(w);storageOK=true;viewedWeek=0;filter='';page='workout';save('Workouts restored',previous);
+          if(!allowReplace(w))return;stopClock();state=validate(w);storageOK=true;viewedWeek=0;filter='';page='workout';save('Workouts restored',previous);
         });bindSelective(w);
     });
   } catch {modal('Recovery unavailable','<p>Browser storage unavailable. Export your log under Settings.</p>');}
@@ -99,7 +99,7 @@ const pinInput='<input name="pin" type="password" autocomplete="off" inputmode="
 function setupPrivacy() {
   const existing=lockSettings();
   if(existing) return modal('Privacy lock',`<p>Lock when reopening Repflow or switching apps.</p>${btn('lock-now','Lock now','primary wide')}<label>Current PIN${pinInput}</label>${submit('Disable privacy lock')}`,async data=>{
-    if(await pinDigest(data.get('pin'),existing.salt)!==existing.digest) return $('#error').textContent='Incorrect PIN.';
+    if(!await tryPin(existing,data.get('pin'),false,$('#error'))||$('#privacy-screen'))return;
     localStorage.removeItem(lockKey);dialog.close();toast('Privacy lock removed');
   });
   if(!crypto.subtle)return modal('Privacy lock','<p>Open Repflow in a secure browser to enable a PIN.</p>');
@@ -119,7 +119,7 @@ function setupPrivacy() {
 function lockScreen() {
   const entry=lockSettings();
   if(!entry||$('#privacy-screen'))return;
-  document.documentElement.classList.add('private');
+  window.repflowCloud?.pausePersonal();clearSensitiveForm();document.documentElement.classList.add('private');
   const cover=document.createElement('dialog');cover.id='privacy-screen';
   cover.innerHTML=`<h2>Repflow is locked</h2><form><label>PIN${pinInput}</label>${submit('Unlock')}<button type="button" class="textbutton wide">Use recovery code</button><p role="alert"></p></form>`;
   document.body.append(cover);cover.oncancel=event=>event.preventDefault();cover.showModal();
@@ -134,18 +134,18 @@ function lockScreen() {
     event.preventDefault();if(pending)return;
     pending=true;
     const recover=recovery;
-    const digest=await pinDigest(input.value,entry.salt);
+    const valid=await tryPin(entry,input.value,recover,alert);
     input.value='';
-    if(digest===entry[recover?'recovery':'digest'] && !document.hidden) {
+    if(valid && !document.hidden) {
       if(recover)localStorage.removeItem(lockKey);
-      cover.close();cover.remove();document.documentElement.classList.remove('private');receiveHealth();
-    } else {alert.textContent='Unable to unlock. Try again.';setTimeout(()=>pending=false,1000);}
+      cover.close();cover.remove();document.documentElement.classList.remove('private');receiveHealth();resumeScreen();
+    } else {setTimeout(()=>pending=false,1000);}
   };
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)lockScreen();});
 window.addEventListener('pagehide',lockScreen);
 window.addEventListener('storage',ev=>{if(ev.key===lockKey){if(ev.newValue)lockScreen();else{$('#privacy-screen')?.remove();document.documentElement.classList.remove('private');}}});
-const releaseKey='repflow.release.today.1';
+const releaseKey='repflow.release.plus.2';
 const priorInstall=(()=>{try{return !!localStorage.getItem(key);}catch{return false;}})();
 function acknowledgeRelease(){
   try{localStorage.setItem(releaseKey,'seen');}catch{}
@@ -159,7 +159,7 @@ function displayRelease(){
 }
 function releaseNotes() {
   modal('What’s new',`<p class="kicker">Repflow · Training studio</p>
-    <h3>Today &amp; Samsung Health</h3><p>Open More for your daily briefing, workout setup, performance, shopping and Samsung Health. The optional Android helper reads steps and sleep on request. Choose your own home layout and enable new gym controls separately.</p><h3>Training tools</h3><p>Open More for gym controls, calendar, cardio, meals and your journey. Tap ⋮ on a lift to edit future sets, pause it or select a progression rule. Accessories can also move or share progress across days.</p><p>Custom programs stay separate. Use encrypted transfer with settings and nutrition to save personal tools. Profile pictures stay on this device.</p><h3>Training studio</h3><p>Open Insights for coaching reviews, training analysis and transformation reports. Use Program to customise blocks and gym equipment. Choose set types during a workout.</p>
+    <h3>Sets &amp; targets</h3><p>Open a lift’s set table for quick corrections and load options. More adds local coaching, muscle planning, food costs and progress tools. Settings → Security shows exactly what is backed up.</p><h3>Repflow Health 2</h3><p>Update the optional Android helper for encrypted transfers and extra readings. Enter the code on the phone before reviewing.</p><h3>Today &amp; Samsung Health</h3><p>Open More for your daily briefing, workout setup, performance, shopping and Samsung Health. The optional Android helper reads steps and sleep on request. Choose your own home layout and enable new gym controls separately.</p><h3>Training tools</h3><p>Open More for gym controls, calendar, cardio, meals and your journey. Tap ⋮ on a lift to edit future sets, pause it or select a progression rule. Accessories can also move or share progress across days.</p><p>Custom programs stay separate. Use encrypted transfer with settings and nutrition to save personal tools. Profile pictures stay on this device.</p><h3>Training studio</h3><p>Open Insights for coaching reviews, training analysis and transformation reports. Use Program to customise blocks and gym equipment. Choose set types during a workout.</p>
     <p>Nutrition now includes South African products, recipes, barcode lookup and pantry tools. Settings adds appearance controls, encrypted transfers and a deleted lifts bin.</p>
     <h3>Workout</h3><p>Daily check-ins, reordering, quick rep corrections, smart rest, reps in reserve and return mode. Try one-handed mode under Coaching & equipment.</p>
     <h3>Insights</h3><p>Trends, monthly reports, goal forecasts, milestones, personal records and photo comparisons.</p>

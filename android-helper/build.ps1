@@ -6,7 +6,7 @@ $project=Split-Path $source -Parent
 Set-Location -LiteralPath (Join-Path $project 'tmp/android-tools')
 New-Item -ItemType Directory -Force -Path classes,res/drawable,dex | Out-Null
 Copy-Item "$project/pwa/icon-192.png" res/drawable/icon.png
-& "$JdkBin/javac.exe" -proc:none -encoding UTF-8 --release 11 -cp android.jar -d classes "$source/HealthActivity.java"
+& "$JdkBin/javac.exe" -proc:none -encoding UTF-8 --release 11 -cp android.jar -d classes "$source/HealthActivity.java" "$source/HealthReader.java"
 Test-BuildResult
 & "$JdkBin/jar.exe" cf helper.jar -C classes .
 Test-BuildResult

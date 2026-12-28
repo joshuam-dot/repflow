@@ -1,5 +1,6 @@
 'use strict';
 function stampResult(r,old){
+  recordSetup(r,old);
   if(old){if(old.gymId)r.gymId=old.gymId;return;}
   if(gymProfile())r.gymId=prefs.gym;
   const date=prefs.logDates?.[clockId()];

@@ -123,8 +123,8 @@ function restaurantEntry(){
 }
 function supplies(){
   const items=food.reminders||[];
-  modal('Supplement supply','<p>One serving deducted per completed daily reminder. Set remaining servings and estimated daily use.</p>'+items.map((x,i)=>'<h3>'+esc(x.name)+'</h3><div class="fields"><label>Remaining'+number('s'+i,Number(x.stock??0),0,99999,.01)+'</label><label>Daily use'+number('u'+i,Number(x.use||1),.01,999,.01)+'</label></div><p>'+Math.floor((x.stock||0)/(x.use||1))+' full days left</p>').join('')+(items.length?submit('Update supply'):'')+btn('supplements','Manage reminders','secondary wide'),data=>{
-    items.forEach((x,i)=>{x.stock=+data.get('s'+i);x.use=+data.get('u'+i);});if(saveFood())supplies();
+  modal('Supplement supply','<p>One serving deducted per completed daily reminder. Set remaining servings and estimated daily use.</p>'+items.map((x,i)=>'<h3>'+esc(x.name)+'</h3><div class="fields"><label>Remaining'+number('s'+i,Number(x.stock??0),0,99999,.01)+'</label><label>Daily use'+number('u'+i,Number(x.use||1),.01,999,.01)+'</label></div><div class="fields"><label>Pack R'+number('cost'+i,+x.packCost||0,0,999999,.01)+'</label><label>Servings per pack'+number('pack'+i,+x.pack||1,1,99999)+'</label></div><p>'+money((x.packCost||0)*(x.use||1)/(x.pack||1))+' per day · '+Math.floor((x.stock||0)/(x.use||1))+' full days left · restock by '+shiftDate(dateKey(),Math.floor((x.stock||0)/(x.use||1)))+'</p>').join('')+(items.length?submit('Update supply'):'')+btn('supplements','Manage reminders','secondary wide'),data=>{
+    items.forEach((x,i)=>{x.stock=+data.get('s'+i);x.use=+data.get('u'+i);x.packCost=+data.get('cost'+i);x.pack=+data.get('pack'+i);});if(saveFood())supplies();
   });
 }
 function takeSupplement(i){

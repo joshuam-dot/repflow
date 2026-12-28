@@ -5,7 +5,8 @@ const inputLoad=v=>round(v/(prefs.pounds?2.20462262:1));
 const ruleNames={regular:'Handbook',individual:'Progress each set separately',assisted:'Assisted · reduce assistance',body:'Added weight · adjust for body mass',percent:'Percentage of training max',bank:'Total reps · rep bank',steady:'Fixed load · progress reps'};
 let weighIns=[];
 async function refreshMass(){
-  try{weighIns=(await journalStore('measurements','getAll')).filter(x=>x.values[0]>0);if(page==='workout'&&!dialog.open&&Object.values(prefs.training||{}).some(x=>x.mode==='body'))render();}catch{}
+  try{const manual=(await journalStore('measurements','getAll')).filter(x=>x.values[0]>0);
+    weighIns=manual.concat(Object.entries(prefs.healthDays||{}).filter(([d,x])=>x.kg>0&&!manual.some(m=>m.date===d)).map(([date,x])=>({date,values:[x.kg]}))).sort((a,b)=>a.date.localeCompare(b.date));if(page==='workout'&&!dialog.open&&Object.values(prefs.training||{}).some(x=>x.mode==='body'))render();}catch{}
 }
 const massOn=date=>weighIns.filter(x=>x.date<=date).at(-1)?.values[0];
 function loadRule(e,w){
@@ -16,10 +17,11 @@ function loadRule(e,w){
 }
 function targetText(e,t){
   if(!t)return 'Choose first load';
+  if(t.parts?.[0]?.side)return t.parts.map(p=>methodLabel(p.side)).join(" / ");
   if(t.parts)return t.parts.map(p=>displayLoad(p.kg)+' × '+p.reps).join(' / ')+' ('+unit()+' × reps)';
   return (t.assisted?displayLoad(t.kg)+' '+unit()+' assistance':weightText(t.kg))+' · '+e.sets+' × '+t.reps+' reps';
 }
-function targetFor(e,previous,w=week()){
+function standardTarget(e,previous,w=week()){
   previous=profileResult(e,previous,w);
   const rule=loadRule(e,w),gear=gearFor(e),step=gear?.step||e.step,seed=state.seeds?.[e.id];
   const r=workingResult(previous);

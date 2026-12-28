@@ -32,15 +32,16 @@ function setControls(e,i) {
     <details class="set-extra"><summary>Set type · Standard</summary>
     <label>Record as<select name="method"><option value="">Standard</option><option value="skip">Skipped · equipment or time</option>
     <option value="fail">Failed · 0 reps</option><option value="amrap">AMRAP · log actual reps</option><option value="drop">Drop set · reduced load</option><option value="sides">Left and right</option></select></label>
+    <label id="skip-entry" hidden>Reason<select name="skipWhy"><option>Equipment busy</option><option>Short on time</option><option>Fatigue</option><option>Discomfort</option><option>Other</option></select></label>
     <div id="side-entry" hidden>${['Left','Right'].map((side,j)=>`<div class="fields"><label>${side} ${unit()}${number(side.toLowerCase(),'',0,displayLoad(2000),.01,'disabled')}</label><label>Reps${number(j?'rr':'lr',e.low,0,999,1,'disabled')}</label></div>`).join('')}</div>
-    <p class="hint">Skipped sets and drop sets do not set progression targets. Failed sets count as misses. For separate sides, targets use the lower load and reps. Volume counts both sides.</p></details>`;
+    <p class="hint">Skipped sets and drop sets do not set progression targets. Failed sets count as misses. For separate sides, enable independent progression under Load options or use the lower load and reps. Volume counts both sides.</p></details>`;
 }
 function bindMethods() {
   const field=$('[name="method"]');
   field.onchange=()=>{
     const kind=field.value,side=kind==='sides';
     $('.set-extra summary').textContent='Set type · '+field.selectedOptions[0].textContent.split(' · ')[0];
-    $('#side-entry').hidden=!side;
+    $('#skip-entry').hidden=kind!=='skip';$('#side-entry').hidden=!side;
     $('#side-entry').querySelectorAll('input').forEach(el=>{el.disabled=!side;if(side&&!el.value)el.value=$('#live-kg').value;});
     $('#live-kg').disabled=side||kind==='skip';
     $('#live-reps').disabled=side||kind==='skip'||kind==='fail';
@@ -58,6 +59,7 @@ function storeLiveSet(e,data) {
   }
   if(!checkLoad(e,kind==='sides'?[method.left,method.right]:[kg]))return null;
   const methods=state.pendingMethods?.[k]||[];
+  if(kind==='skip'){(prefs.skipWhy??={})[k+'-'+n]=data.get('skipWhy');storePrefs();}
   methods[n]=method;
   const finished=trackSet(state,e,day(),week(),kg,reps,data.has('hold'));
   if(finished){

@@ -1,8 +1,14 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.joshuamdot.repflow.health" android:versionCode="1" android:versionName="1.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.joshuamdot.repflow.health" android:versionCode="2" android:versionName="2.0">
   <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35"/>
   <uses-permission android:name="android.permission.health.READ_STEPS"/>
   <uses-permission android:name="android.permission.health.READ_SLEEP"/>
-  <application android:label="Repflow Health" android:allowBackup="false" android:icon="@drawable/icon" android:theme="@android:style/Theme.Material.NoActionBar">
+  <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE"/>
+  <uses-permission android:name="android.permission.health.READ_HEART_RATE"/>
+  <uses-permission android:name="android.permission.health.READ_EXERCISE"/>
+  <uses-permission android:name="android.permission.health.READ_WEIGHT"/>
+  <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED"/>
+  <uses-permission android:name="android.permission.health.READ_DISTANCE"/>
+  <application android:usesCleartextTraffic="false" android:label="Repflow Health" android:allowBackup="false" android:fullBackupContent="false" android:icon="@drawable/icon" android:theme="@android:style/Theme.Material.NoActionBar">
     <activity android:name=".HealthActivity" android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.MAIN"/>

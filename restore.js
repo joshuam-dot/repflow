@@ -98,7 +98,7 @@ async function dailyCopies(){
       const incoming=validate(await dailyStore(false,s=>s.get(d)));
       modal('Review '+d,historyDiff(incoming)+selectiveButton(incoming)+'<p>Full restore replaces all strength programs and updates any connected workout backup.</p>'+submit('Replace workouts with this copy'),()=>{
         if(!confirm('Replace all workouts?'))return;
-        const before=state;stopClock();state=incoming;page='workout';save('Daily copy restored',before);
+        if(!allowReplace(incoming))return;const before=state;stopClock();state=incoming;page='workout';save('Daily copy restored',before);
       });
       bindSelective(incoming);
     });

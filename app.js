@@ -1,4 +1,5 @@
 'use strict';
+if(window.top!==window.self){document.body.replaceChildren();throw Error('Open Repflow directly');}
 const $ = selector => document.querySelector(selector);
 const esc = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 function icon(name, size = 18) {
@@ -122,16 +123,16 @@ function card(e, index) {
   const buttons = current ? btn('log:'+index, icon('check',17)+'Logged', 'logged', 'Edit '+e.name) :
     draft.length ? btn('train:'+index,icon('play',15)+'Resume','log','Resume '+e.name) :
     target?.manual ? btn('log:'+index,'Log actual','log') :
-    target ? btn('hit:'+index, icon('check',17)+'Hit it', 'log', 'Hit it • '+e.name) + btn('log:'+index, 'Missed', 'secondary miss','Enter actual result for '+e.name) :
+    target ? btn('hit:'+index, icon('check',17)+'Hit it', 'log', 'Hit it • '+e.name) + btn((target.parts?.[0]?.side?'train:':'log:')+index, 'Missed', 'secondary miss','Enter actual result for '+e.name) :
     btn('log:'+index, icon('plus',17)+'Log lift','log','Log lift • '+e.name);
   return `<article data-index="${index}" class="lift ${e.from?'accessory':''} ${!current && target?'recommended':''}">
     ${thumb(e.muscle)}<div class="details">
-    ${e.from ? '<small>Accessory · weekly</small>' : state.swaps?.[e.slot+'@'+week()]!=null?'<small>One workout swap</small>':''}<h3>${name}</h3>
+    ${e.from ? (e.until===e.from+1?'<small>Accessory · once</small>':'<small>Accessory · weekly</small>') : state.swaps?.[e.slot+'@'+week()]!=null?'<small>One workout swap</small>':''}<h3>${name}</h3>
     ${note}${exerciseHint(e)}${prefs.later?.[clockId()]?.includes(e.id)&&!current?'<small>Return later</small>':''}${prefs.limits[clockId()]&&priorityPlan().includes(index)?'<small>Priority</small>':''}
     <div class="prescription">${details}</div>
     ${!current && target ? `<div class="reason">${previous?"Last · "+summary(previous):"First target"}</div><div class="reason">${target.why}</div>` : ''}
     </div><div class="actions">${buttons}</div>
-    ${btn('more:'+index,icon('ellipsis-vertical',20),'icon more',e.name+' options')}${ratingRow(e,index)}</article>`;
+    ${btn('more:'+index,icon('ellipsis-vertical',20),'icon more',e.name+' options')}${ratingRow(e,index)}${liftGrid(e,index,previous,target,current,draft)}</article>`;
 }
 function dashboard() {
   const exercises = session(), done = completed(day()), total = exercises.length;
@@ -188,14 +189,15 @@ function progressPage() {
 }
 function render() {
   applyLook();
-  $('#nav').innerHTML = [['workout','dumbbell','Workout'],['program','calendar-days','Program'],['progress','chart-no-axes-combined','Progress'],['insights','activity','Insights'],['nutrition','book-open','Nutrition'],['hub','layers','More']].map(([id,i,n])=>btn(id,icon(i,18)+n,id===page?'active':'')).join('');
+  setAppearance();
+  $('#nav').innerHTML = navOrder([['workout','dumbbell','Workout'],['program','calendar-days','Program'],['progress','chart-no-axes-combined','Progress'],['insights','activity','Insights'],['nutrition','book-open','Nutrition'],['hub','layers','More']]).map(([id,i,n])=>btn(id,icon(i,18)+n,id===page?'active':'')).join('');
   main.innerHTML = (storageOK?'':'<p class="warning">Browser storage unavailable. Changes are temporary. Export your log in Settings before closing.</p>') +
     (page==='workout'?dashboard():page==='program'?program():page==='insights'?insightsPage():page==='nutrition'?nutritionPage():progressPage());
   if(page==='nutrition') weighSummary();
   displayRelease();
 }
 function modal(title, body, onSave) {
-  stopSplit();dialog.classList.remove("one-hand","immersive","focused");dialog.ontouchstart=dialog.ontouchend=null;
+  forgetScreen();stopSplit();dialog.classList.remove("one-hand","immersive","focused");dialog.ontouchstart=dialog.ontouchend=null;
   dialog.innerHTML = `<div class="row modalhead"><h2 id="dialogTitle">${esc(title)}</h2>${btn('close',icon('x',21),'icon','Close')}</div>
     <form>${body}<div id="error" role="alert"></div></form>`;
   $('dialog form').onsubmit = event => {
@@ -270,7 +272,7 @@ function logDialog(e) {
   }
   toggle();
   $('#vary').onchange=toggle;
-  rememberForm('log-'+(prefs.pounds?'lb-':'')+detailId(e)+'-'+(current?'edit':'new'));
+  rememberScreen('log',e);rememberForm('log-'+(prefs.pounds?'lb-':'')+detailId(e)+'-'+(current?'edit':'new'));
   if (previous && !current) {
     $('#same').insertAdjacentHTML('beforebegin',btn('reuse','Use last result · '+summary(previous),'reuse'));
     $('dialog [data-action="reuse"]').onclick=()=>{
@@ -300,14 +302,14 @@ function options(e, i) {
   modal(e.name,`
     <p>${muscles[e.muscle]} · ${countText(e)}</p>
     ${exerciseTools(e)}${exerciseHint(e)}
-    ${milestoneLabel(e,true)}${liftActions(e,i)}
+    ${btn('precise:'+i,'Load options & next week','secondary wide')}${milestoneLabel(e,true)}${liftActions(e,i)}
     ${!r.current?btn('train:'+i,icon('play',15)+'Track one set at a time','track-link'):''}
     ${state.history.some(item=>item.id===e.id)?btn('chart:'+i,icon('trending-up')+'View progress','textbutton wide'):''}
     ${r.previous?`<p>Week ${r.previous.week} · ${summary(r.previous)}</p>`:''}
     ${next?`<p class="tip">${r.current?'Next week':'Target'} · ${targetText(nextLift,next)}<br>${next.why}</p>`:''}
     ${!e.from ? btn('add:'+i,icon('plus')+'Add accessory to this exercise','secondary wide') : btn('remove:'+i,icon('trash-2')+'Retire accessory','danger wide')}
     ${canSwap?`<label>Default variation<select name="choice" ${r.current?'disabled':''}>${e.choices.map((n,j)=>`<option value="${j}" ${j===e.usual?'selected':''}>${n}</option>`).join('')}</select></label>${r.current?'<p class="hint">This lift is logged. Change variations in a new week.</p>':''}`:''}
-    ${e.from?`<p class="tip">Weekly · ${nameOfDay(day())} · since week ${e.from}. ${state.links?.[e.id]?'Progression shared across days.':'Targets use this accessory’s own working sets.'}</p>`:""}${coachFields(e)}
+    ${e.from?`<p class="tip">${e.until===e.from+1?'One workout':'Weekly'} · ${nameOfDay(day())} · since week ${e.from}. ${state.links?.[e.id]?'Progression shared across days.':'Targets use this accessory’s own working sets.'}</p>`:""}${coachFields(e)}
     <label>Weight step (kg)${number('step',e.step,.01,50,.01)}</label>
     <p class="hint">Use the smallest increase available for this lift. Each variation keeps separate targets.</p>${submit('Save settings')}
   `,data=>{
@@ -324,7 +326,7 @@ function options(e, i) {
     save('Exercise settings saved');
   });
 }
-function accessory(parent, abs = false) {
+function accessory(parent, abs = false, swap = null) {
   const bases = workout({...state,revisions:[]},day(),week()).filter(e=>!e.from);
   modal('Add accessory',`
     <label>Attach to<select name="slot" id="slot">${bases.map(e=>`<option value="${e.slot}" ${parent?.slot===e.slot?'selected':''}>${esc(e.name)}</option>`).join('')}</select></label>
@@ -334,21 +336,30 @@ function accessory(parent, abs = false) {
     <label>Weight step (kg)${number('step',1,.01,50,.01)}</label>
     <label>Starting weight (kg) · optional<input type="number" name="startKg" min="0" max="2000" step="0.01" inputmode="decimal" placeholder="Or log your first result at the gym"></label>
     <p id="step-hint" class="hint"></p>
-    <p class="tip">Repeats every ${nameOfDay(day())} workout in your ${split()}-day plan from week ${week()} until you retire it. The starting weight is a target, never a completed set.</p>
-    <p class="hint">Each accessory builds its own reps, then adds your weight step after all sets reach the maximum. Choose a step no larger than 10% of a nonzero load.</p>${submit('Add recurring accessory')}
+    <label class="checkbox"><input type="checkbox" name="once" ${swap?'checked disabled':''}> This workout only${swap?' · replaces '+esc(swap.name):''}</label>
+    <p class="tip">By default this repeats every ${nameOfDay(day())} workout in your ${split()}-day plan from week ${week()} until you retire it. The starting weight is a target, never a completed set.</p>
+    <p class="hint">Each accessory builds its own reps, then adds your weight step after all sets reach the maximum. Choose a step no larger than 10% of a nonzero load.</p>${submit(swap?'Swap this workout':'Add recurring accessory')}
   `,data=>{
     const name=data.get('name').trim(), slot=data.get('slot'), low=+data.get('low'), high=+data.get('high');
     if(!name || low>high) return $('#error').textContent='Enter a name and a valid rep range.';
     const start=data.get('startKg');
     if(state.accessories.some(x=>x.slot===slot&&x.name.trim().toLowerCase()===name.toLowerCase()&&(!x.until||x.until>week())))return $('#error').textContent='Already scheduled here. Use the existing accessory to keep its progression, or give this variation a distinct name.';
-    state.accessories.push({...exercise(name,+data.get('muscle'),low,high,+data.get('step'),+data.get('sets')),id:slot+'-a'+Date.now(),slot,from:week(),...(start!==''?{startKg:+start}:{})});
+    const before=structuredClone(state),once=swap||data.has('once');
+    if(swap){
+      if(records(state,swap.id,week()).current||draftSets(state,swap,week()).length)return $('#error').textContent='This lift has already started.';
+      const {id,sets,step,low,high}=swap;
+      state.revisions=(state.revisions||[]).filter(x=>x.id!==id||x.w!==week()).concat({id,sets,step,low,high,w:week(),pause:1});
+    }
+    state.accessories.push({...(once?{until:week()+1}:{}),...exercise(name,+data.get('muscle'),low,high,+data.get('step'),+data.get('sets')),id:slot+'-a'+Date.now(),slot,from:week(),...(start!==''?{startKg:+start}:{})});
     const k=dialog.querySelector('form').dataset.move;
     if(k)(prefs.moveKeys??={})[state.accessories.at(-1).id]=k;
     state.steps[state.accessories.at(-1).id]=+data.get('step');
-    forgetForm();storePrefs();save('Saved for every '+nameOfDay(day())+' workout');
+    forgetForm();storePrefs();save(once?'Saved for this workout':'Saved for every '+nameOfDay(day())+' workout',before);
   });
   $('#slot').onchange=()=>$('#muscle').value=bases[$('#slot').selectedIndex].muscle;
   rememberForm('accessory-'+clockId()+'-'+(parent?.slot||'main')+'-'+abs);
+  if(swap)$('#dialog [name=once]').checked=true;
+  $('#dialog [name=once]').onchange=ev=>$('#dialog [type=submit]').textContent=ev.target.checked?'Add once':'Add recurring accessory';
   const preview=()=>{
     const start=$('[name=startKg]').value,step=+$('[name=step]').value;
     $('#step-hint').textContent=start&&step?(+start>0&&step>+start*.1+.00001?'This step exceeds 10%. Your target will hold until you choose a smaller step.':'After all sets reach '+$('[name=high]').value+' reps · '+weightText(round(+start+step))+' if available.'):'';
@@ -369,6 +380,7 @@ function rules() {
 function settings() {
   modal('Settings',`${window.repflowSettings?.() ?? '<p>Kilograms (kg)</p><h3>Training split</h3>'}${switches()}
     <p>Each split saves its own week, targets and accessory lifts. Adjust the weight step in each exercise’s menu.</p>
+    ${btn('vault','Security & backup coverage','secondary wide')}${btn('layout-plus','Display & shortcuts','secondary wide')}
     ${btn('profile',icon('target')+'Profile & appearance','secondary wide')}
     ${btn('transfer',icon('download')+'Backup & phone transfer','secondary wide')}
     ${btn('training-prefs','Gym controls & units','secondary wide')}${btn('coaching',icon('zap')+'Coaching & equipment','secondary wide')}
@@ -379,7 +391,7 @@ function settings() {
     ${btn('check-data','Data checks & reminders','secondary wide')}${btn('migration','Phone migration checklist','secondary wide')}${backupHealth()}${window.repflowCloud?.panel() || ''}
     ${btn('recovery',icon('history')+'Recovery snapshots','secondary wide')}
     ${btn('csv',icon('download')+'Export workouts to CSV','secondary wide')}
-    <h3 class="spaced">Local backup</h3><p>Backups include workouts, ratings, reps in reserve, goals and supersets. Device settings, exercise notes, nutrition, check-ins, measurements and photos stay on this device and are lost if you clear site data.</p>
+    <h3 class="spaced">Local backup</h3><p>Backups include workouts, ratings, reps in reserve, goals and supersets. For settings, nutrition, health and measurements, create an encrypted archive. Photos stay on this device.</p>
     ${btn('backup',icon('download')+'Export backup','secondary wide')}
     ${btn('restore',icon('upload')+'Import backup','secondary wide')}
     <input type="file" id="file" accept=".json" hidden>`);
@@ -387,9 +399,11 @@ function settings() {
     const file=event.target.files[0];
     if(!file) return;
     try {
+      if(file.size>20000000)throw Error();
       const restored=validate(JSON.parse(await file.text()));
+      if(!event.target.isConnected||!dialog.open||$('#privacy-screen'))return;
       modal('Replace current data?',`${historyDiff(restored)}${selectiveButton(restored)}<p>Restore ${restored.history.length} logged lifts and both plans from the backup? This replaces your training log, ratings, goals and pairs. Device-only data stays here.</p>${submit('Restore backup')}`,()=>{
-        stopClock();state=restored; storageOK=true; filter=''; save('Backup restored');
+        if(!allowReplace(restored))return;stopClock();state=restored; storageOK=true; filter=''; save('Backup restored');
       });bindSelective(restored);
     } catch { $('#error').textContent='Choose a valid Repflow backup.'; }
   };
@@ -487,8 +501,9 @@ function timerDialog() {
 }
 document.addEventListener('click',event=>{
   const button=event.target.closest('button[data-action]');
-  if(!button) return;
+  if(!button||$('#privacy-screen')) return;
   const [action,arg]=button.dataset.action.split(':');
+  if(runTool(action))return;
   $('#toast').classList.remove('show','undoable');
   $('#toast').replaceChildren();
   const i=Number(arg), e=session()[i];
@@ -509,6 +524,11 @@ document.addEventListener('click',event=>{
     case 'migration':return migrationChecklist();
     case 'daily-copies':return dailyCopies();
     case 'verify-json':return verifyWorkoutFile();
+    case 'rotate-lift':return shortRotation(i);
+    case 'precise':return preciseLift(i);
+    case 'exchange':return accessory(e,false,e);
+    case 'last-miss':case 'beat':return quickActual(i,action==='last-miss');
+    case 'lift-log':return liftLog(i);
     case 'hub':return toolsHub();
     case 'routines':return routines();
     case 'routine-open':return routineOpen(i,+button.dataset.action.split(':')[2]);
@@ -609,6 +629,7 @@ document.addEventListener('click',event=>{
       if(!target||target.manual) return logDialog(e);
       const before=structuredClone(state);
       logResult(state,e,day(),week(),target.parts?.map(x=>x.kg)??Array(e.sets).fill(target.kg),target.parts?.map(x=>x.reps)??Array(e.sets).fill(target.reps));
+      if(target.parts?.[0]?.side)records(state,e.id,week()).current.methods=target.parts.map(p=>p.side);
       pulse();afterLift(e,false);celebrateSet(e);
       return save(recordMessage(e)||'Target logged',before);
     }
@@ -662,4 +683,4 @@ setInterval(()=>{
   if($('.daily-tasks')&&!dialog.open)$('.daily-tasks').outerHTML=dueItems();
 },30000);
 render();
-lockScreen();dailyCopy();receiveHealth();
+lockScreen();dailyCopy();receiveHealth();initScreen();

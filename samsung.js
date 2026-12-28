@@ -14,18 +14,46 @@ function receiveHealth(){
   const raw=pendingHealth;pendingHealth='';
   try{
     if(raw.length>32000)throw Error();
-    reviewHealth(healthRows(JSON.parse(decodeURIComponent(raw))));
+    openHealth(JSON.parse(decodeURIComponent(raw)));
   }catch{modal('Samsung Health','<p>Could not read this transfer. Use a fresh file from Repflow Health.</p>');}
 }
 window.addEventListener('hashchange',receiveHealth);
+const healthMetrics={kg:['kg',1000],resting:['bpm resting',320],pulse:['bpm daily',320],workBpm:['bpm workout',320],active:['active kcal',50000],km:['km',5000],light:['min light',1440],deep:['min deep',1440],rem:['min REM',1440]};
+function metricLabel(k,v){return esc(v)+' '+(healthMetrics[k]?.[0]||'steps');}
+function metricReport(){
+  const dates=Object.keys(prefs.healthDays||{}).sort().reverse().slice(0,14);
+  return dates.length?'<details><summary>Recent health readings</summary>'+dates.map(d=>'<p><b>'+esc(d)+'</b><br>'+Object.entries(prefs.healthDays[d]).map(([k,v])=>metricLabel(k,v)).join(' · ')+'</p>').join('')+'<p>Workout average covers the longest recorded session. Sleep stages use the longest sleep by wake date. Manual weight takes priority.</p></details>':'';
+}
+function openHealth(data){
+  if(data?.rfSealed!==1)return reviewHealth(healthRows(data));
+  if(typeof data.payload!=='string'||data.payload.length>30000||data.salt?.length!==24||data.iv?.length!==16)throw Error();
+  modal('Unlock health transfer','<label>16 digits from Repflow Health<input name="code" type="password" autocomplete="off" inputmode="numeric" maxlength="19" required></label>'+submit('Review totals'),async form=>{
+    const box=$('#dialog [name=code]');
+    try{
+      const code=form.get('code').replace(/\s/g,'');box.value='';
+      if(!/^\d{16}$/.test(code))throw Error();
+      const salt=decodeBytes(data.salt),iv=decodeBytes(data.iv);
+      if(salt.length!==16||iv.length!==12)throw Error();
+      const key=await transferKey(code,salt);
+      const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv},key,decodeBytes(data.payload));
+      if(box.isConnected&&dialog.open&&!$('#privacy-screen'))reviewHealth(healthRows(JSON.parse(new TextDecoder().decode(raw))));
+    }catch{if(box.isConnected)$('#error').textContent='Check your code or start a new transfer. Nothing saved.';}
+  });
+}
 function healthRows(data){
   if(data?.repflowHealth!==1||!Array.isArray(data.rows)||data.rows.length>4000)throw Error();
   const seen=new Set();
   return data.rows.map(row=>{
     const {date,steps,minutes}=row;
     if(typeof date!=='string'||!/^20\d{2}-\d\d-\d\d$/.test(date)||date>dateKey()||dateKey(localDay(date))!==date||seen.has(date))throw Error();
-    if(steps!=null&&(!Number.isInteger(steps)||steps<0||steps>200000)||minutes!=null&&(!Number.isInteger(minutes)||minutes<1||minutes>1440)||steps==null&&minutes==null)throw Error();
-    seen.add(date);return {date,steps,minutes};
+    if(steps!=null&&(!Number.isInteger(steps)||steps<0||steps>200000)||minutes!=null&&(!Number.isInteger(minutes)||minutes<1||minutes>1440))throw Error();
+    const out={date,steps,minutes};
+    for(const [k,[,max]] of Object.entries(healthMetrics))if(row[k]!=null){
+      if(!Number.isFinite(row[k])||row[k]<0||row[k]>max||k==='kg'&&!row[k])throw Error();
+      out[k]=round(row[k]);
+    }
+    if(steps==null&&minutes==null&&Object.keys(out).length===3)throw Error();
+    seen.add(date);return out;
   }).sort((a,b)=>b.date.localeCompare(a.date));
 }
 function healthCSV(text,filename){
@@ -87,11 +115,11 @@ function healthCSV(text,filename){
   return {rows,ignored};
 }
 function samsungPanel(){
-  modal('Samsung Health',`<p class="kicker">Steps & sleep · optional</p><h3>Android 14 or later</h3>
-    <p>In Samsung Health open Settings → Health Connect → App permissions. Allow Samsung Health to write steps and sleep. Open Samsung Health to sync.</p>
-    <p>Use the free Repflow Health helper to read up to 14 days. Grant only the permissions you want, then choose Open in Repflow or Save local JSON file. Use your usual Chrome profile.</p>
+  modal('Samsung Health',`<p class="kicker">Health Connect · optional</p><h3>Android 14 or later</h3>
+    <p>In Samsung Health open Settings → Health Connect → App permissions. Allow Samsung Health to write your selected data. Open Samsung Health to sync.</p>
+    <p>Use the free Repflow Health helper to read up to 14 days. Grant only the permissions you want, then choose Open encrypted preview in Repflow or Save encrypted file. Use your usual Chrome profile.</p>
     <a class="watch secondary wide" href="https://joshuam-dot.github.io/repflow/repflow-health.apk" download>Download Repflow Health · APK</a>
-    <p class="hint">Separate Android installation outside Google Play. If you prefer to avoid installing it, use CSV below. No automatic background sync. Link transfers may appear in browser history. A local file avoids that.</p>
+    <p class="hint">Separate Android installation outside Google Play. If you prefer to avoid installing it, use CSV below. No automatic background sync. Version 2 encrypts both links and files. Use the 16 digits shown by the helper. Older unencrypted transfers are readable in browser history. Keep your code separate from the file.</p>${metricReport()}<p class="hint">Optional data includes body weight, heart rate, sleep stages, active calories and distance. Availability varies by device.</p>
     <h3>Import files</h3><p>Select the helper JSON or unpack your Samsung Health personal data download and choose step_daily_trend and sleep CSV files. Choose sleep sessions, not stages.</p>
     <label>Files<input id="health-files" type="file" accept=".csv,.json,text/csv,application/json" multiple required></label>${submit('Review local data')}
     <p class="hint">Only approved daily values go to your diary and activity log. No raw file is kept. Existing values are protected by default. Health data stays outside automatic workout backups.</p>`,async()=>{
@@ -101,11 +129,13 @@ function samsungPanel(){
       const totals=new Map();let csv=false,ignored=0;
       for(const f of files){
         const text=await f.text(),json=/\.json$/i.test(f.name);
-        const result=json?{rows:healthRows(JSON.parse(text)),ignored:0}:healthCSV(text,f.name);
+        const parsed=json?JSON.parse(text):null;
+        if(parsed?.rfSealed){if(files.length!==1)return $('#error').textContent='Choose one encrypted file at a time.';if(box.isConnected&&dialog.open)openHealth(parsed);return;}
+        const result=json?{rows:healthRows(parsed),ignored:0}:healthCSV(text,f.name);
         ignored+=result.ignored;csv||=!json;
         for(const row of result.rows){
           const x=totals.get(row.date)||{date:row.date};
-          for(const k of ['steps','minutes'])if(row[k]!=null)x[k]=Math.max(row[k],x[k]??0);
+          for(const k of ['steps','minutes',...Object.keys(healthMetrics)])if(row[k]!=null)x[k]=Math.max(row[k],x[k]??0);
           totals.set(row.date,x);
         }
       }
@@ -122,7 +152,7 @@ window.addEventListener('storage',ev=>{
     const value=JSON.parse(ev.newValue);
     if(!value.healthRevision)return;
     if(ev.key===coachKey&&value.healthRevision>(prefs.healthRevision||0)){
-      prefs.walkSteps=value.walkSteps||{};prefs.healthRevision=value.healthRevision;prefs.healthImported=value.healthImported;
+      prefs.healthDays=value.healthDays||{};refreshMass();prefs.walkSteps=value.walkSteps||{};prefs.healthRevision=value.healthRevision;prefs.healthImported=value.healthImported;
     }else if(ev.key===foodKey&&value.healthRevision>(food.healthRevision||0)){
       for(const [date,x] of Object.entries(value.days))if(x.sleep!=null)foodDay(date,true).sleep=x.sleep;
       food.healthRevision=value.healthRevision;
@@ -133,12 +163,12 @@ window.addEventListener('storage',ev=>{
 function reviewHealth(rows,csv=false,ignored=0){
   if(!rows.length)throw Error();
   const data=[];
-  const fields=rows.map(({date,steps,minutes})=>{
+  const fields=rows.map(({date,steps,minutes,...metrics})=>{
     let html='';
-    for(const [key,value,old] of [['steps',steps,prefs.walkSteps?.[date]],['sleep',minutes==null?null:round(minutes/60),foodDay(date).sleep]]){
+    for(const [key,value,old] of [['steps',steps,prefs.walkSteps?.[date]],['sleep',minutes==null?null:round(minutes/60),foodDay(date).sleep],...Object.entries(metrics).map(([k,v])=>[k,v,prefs.healthDays?.[date]?.[k]])]){
       if(value==null)continue;
       const i=data.push({date,key,value,old})-1;
-      const fmt=x=>key==='sleep'?Math.floor(Math.round(x*60)/60)+'h '+Math.round(x*60)%60+'m':x+' steps';
+      const fmt=x=>key==='sleep'?Math.floor(Math.round(x*60)/60)+'h '+Math.round(x*60)%60+'m':metricLabel(key,x);
       html+='<label class="checkbox"><input name="take" type="checkbox" value="'+i+'" '+(old==null?'checked':old===value?'disabled':'')+'>'+fmt(value)+(old==null?'':old===value?' · already saved':' · replaces '+fmt(old))+'</label>';
     }
     return '<div class="plan-item"><b>'+date+'</b>'+html+'</div>';
@@ -150,12 +180,13 @@ function reviewHealth(rows,csv=false,ignored=0){
       const backup=[[coachKey,localStorage.getItem(coachKey)],[foodKey,localStorage.getItem(foodKey)]];
       const next=localList(coachKey,structuredClone(prefs)),diary=localList(foodKey,structuredClone(food));
       for(const x of selected){
-        const previous=x.key==='steps'?next.walkSteps?.[x.date]:diary.days[x.date]?.sleep;
+        const previous=x.key==='steps'?next.walkSteps?.[x.date]:x.key==='sleep'?diary.days[x.date]?.sleep:next.healthDays?.[x.date]?.[x.key];
         if(previous!==x.old)return $('#error').textContent='A value changed in another window. Reopen your transfer to review the latest data.';
       }
       for(const x of selected){
         if(x.key==='steps')(next.walkSteps??={})[x.date]=x.value;
-        else (diary.days[x.date]??={items:[],water:0}).sleep=x.value;
+        else if(x.key==='sleep')(diary.days[x.date]??={items:[],water:0}).sleep=x.value;
+        else ((next.healthDays??={})[x.date]??={})[x.key]=x.value;
       }
       next.healthImported=dateKey();next.healthRevision=Date.now();
       diary.healthRevision=next.healthRevision;
@@ -165,6 +196,6 @@ function reviewHealth(rows,csv=false,ignored=0){
         for(const [k,v] of backup){if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,v);}
         return $('#error').textContent='Storage full. No values imported.';
       }
-      Object.assign(prefs,next);Object.assign(food,diary);dialog.close();render();toast('Imported '+selected.length+' daily values');
+      Object.assign(prefs,next);Object.assign(food,diary);refreshMass();dialog.close();render();toast('Imported '+selected.length+' daily values');
     });
 }
