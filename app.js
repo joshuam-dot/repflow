@@ -33,6 +33,8 @@ let undoSnapshot;
 function toast(text, withUndo=false) {
   clearTimeout(toastTimeout);
   $('#toast').textContent = text;
+  $('#toast').classList.toggle('record-toast',text.startsWith('New personal best'));
+  if(text.startsWith('New personal best')) $('#toast').insertAdjacentHTML('afterbegin',icon('trophy',20));
   if (withUndo) $('#toast').insertAdjacentHTML('beforeend',btn('undo','Undo'));
   $('#toast').classList.toggle('undoable',withUndo);
   $('#toast').classList.add('show');
@@ -43,6 +45,7 @@ function toast(text, withUndo=false) {
   }, withUndo?5500:2400);
 }
 function persistTraining() {
+  checkpointClock();
   if (storageOK) {
     try { localStorage.setItem(key, JSON.stringify(state)); }
     catch { storageOK = false; }
@@ -106,6 +109,7 @@ function card(e, index) {
   const draft=draftSets(state,e,week());
   const target = recommendation(e,previous);
   const name = esc(e.name);
+  const note=milestoneLabel(e);
   const details = current ? summary(current) : draft.length ? draft.length+' / '+e.sets+' sets saved' : target ? weightText(target.kg) + ' · ' + e.sets+' × '+target.reps+' reps' : countText(e);
   const buttons = current ? btn('log:'+index, icon('check',17)+'Logged', 'logged', 'Edit '+e.name) :
     draft.length ? btn('train:'+index,icon('play',15)+'Resume','log','Resume '+e.name) :
@@ -113,7 +117,8 @@ function card(e, index) {
     btn('log:'+index, icon('plus',17)+'Log lift','log','Log lift • '+e.name);
   return `<article class="lift ${e.from?'accessory':''} ${!current && target?'recommended':''}">
     ${thumb(e.muscle)}<div class="details">
-    ${e.from ? '<small>Accessory</small>' : ''}<h3>${name}</h3>
+    ${e.from ? '<small>Accessory</small>' : state.swaps?.[e.slot+'@'+week()]!=null?'<small>One workout swap</small>':''}<h3>${name}</h3>
+    ${note}
     <div class="prescription">${details}</div>
     ${!current && target ? `<div class="reason">Last · ${summary(previous)}</div><div class="reason">${target.why}</div>` : ''}
     </div><div class="actions">${buttons}</div>
@@ -134,6 +139,7 @@ function dashboard() {
         <div class="stats">${icon('dumbbell',18)}${total} exercises <i></i> ${icon('layers',17)}${sets} sets</div>
         ${done===total ? btn('recap',icon('circle-check',17)+'Summary','start') : btn('train',icon('play',16)+(started?'Resume':'Start workout'),'start')}
       </section>
+      <div class="session-tools">${clockButton()}${btn('plates',icon('weight',16)+'Plate calculator','toolbtn')}</div>
       <div class="row heading"><h2>Exercises</h2><div class="progress"><span><strong>${done}</strong> / ${total} complete</span><progress max="${total}" value="${done}"></progress></div></div>
       ${done && done<total ? btn('unfinished','Next up · '+esc(exercises.find(e=>!records(state,e.id,week()).current).name),'nextup') : ''}
       <div class="lifts">${exercises.map(card).join('')}</div>
@@ -196,6 +202,7 @@ function logDialog(e) {
   const count = target?.reps ?? e.low;
   modal(e.name,`
     <p>Week ${week()} · ${countText(e)}</p>
+    ${exerciseTools(e)}
     ${!current?btn('train:'+session().findIndex(item=>item.id===e.id),icon('play',15)+'Track one set at a time','track-link'):''}
     ${target?`<p class="tip">Target &nbsp; ${weightText(target.kg)} · ${e.sets} × ${target.reps} reps</p>`:''}
     <label id="same">Weight (kg)${number('kg',current?.weights[0]??'',0,2000,.01,'placeholder="Enter actual weight" autofocus')}</label>
@@ -221,8 +228,9 @@ function logDialog(e) {
     }
     const before=structuredClone(state);
     logResult(state,e,day(),week(),weights,reps,data.has('hold'));
+    afterLift(e,!!current);
     const next=recommendation(e,records(state,e.id,week()).current);
-    save('Week '+(week()+1)+' target · '+weightText(next.kg)+' · '+e.sets+' × '+next.reps+' reps',before);
+    save(recordMessage(e,current)||'Week '+(week()+1)+' target · '+weightText(next.kg)+' · '+e.sets+' × '+next.reps+' reps',before);
   });
   function toggle() {
     const varying = $('#vary').checked;
@@ -262,17 +270,22 @@ function options(e, i) {
   const canSwap = e.choices?.length>1 && !draftSets(state,e,week()).length;
   modal(e.name,`
     <p>${muscles[e.muscle]} · ${countText(e)}</p>
+    ${exerciseTools(e)}
+    ${milestoneLabel(e,true)}
     ${!r.current?btn('train:'+i,icon('play',15)+'Track one set at a time','track-link'):''}
     ${state.history.some(item=>item.id===e.id)?btn('chart:'+i,icon('trending-up')+'View progress','textbutton wide'):''}
     ${r.previous?`<p>Week ${r.previous.week} · ${summary(r.previous)}</p>`:''}
     ${next?`<p class="tip">${r.current?'Next week':'Target'} · ${weightText(next.kg)} · ${e.sets} × ${next.reps} reps<br>${next.why}</p>`:''}
     ${!e.from ? btn('add:'+i,icon('plus')+'Add accessory to this exercise','secondary wide') : btn('remove:'+i,icon('trash-2')+'Retire accessory','danger wide')}
-    ${canSwap?`<label>Exercise variation<select name="choice" ${r.current?'disabled':''}>${e.choices.map((n,j)=>`<option value="${j}" ${n===e.name?'selected':''}>${n}</option>`).join('')}</select></label>${r.current?'<p class="hint">This lift is logged. Change variations in a new week.</p>':''}`:''}
+    ${canSwap?`<label>Default variation<select name="choice" ${r.current?'disabled':''}>${e.choices.map((n,j)=>`<option value="${j}" ${j===e.usual?'selected':''}>${n}</option>`).join('')}</select></label>${r.current?'<p class="hint">This lift is logged. Change variations in a new week.</p>':''}`:''}
     <label>Weight step (kg)${number('step',e.step,.01,50,.01)}</label>
     <p class="hint">Use the smallest increase available for this lift. Each variation keeps separate targets.</p>${submit('Save settings')}
   `,data=>{
     state.steps[e.id]=Number(data.get('step'));
-    if (data.has('choice')) state.choices[e.slot+'@'+week()]=Number(data.get('choice'));
+    if (data.has('choice') && +data.get('choice')!==e.usual) {
+      state.choices[e.slot+'@'+week()]=Number(data.get('choice'));
+      if(state.swaps) delete state.swaps[e.slot+'@'+week()];
+    }
     save('Exercise settings saved');
   });
 }
@@ -317,7 +330,7 @@ function settings() {
     try {
       const restored=validate(JSON.parse(await file.text()));
       modal('Replace current data?',`<p>Restore ${restored.history.length} logged lifts and both plans from the backup? This replaces all current data.</p>${submit('Restore backup')}`,()=>{
-        state=restored; storageOK=true; filter=''; save('Backup restored');
+        stopClock();state=restored; storageOK=true; filter=''; save('Backup restored');
       });
     } catch { $('#error').textContent='Choose a valid Repflow backup.'; }
   };
@@ -339,6 +352,18 @@ function validate(data) {
   clean.split=data.split;
   for(const n of [3,6]) clean.positions[n]=data.positions[n].slice(0,2);
   clean.choices={...data.choices};
+  if(data.swaps) {
+    for(const [k,v] of Object.entries(data.swaps)) {
+      if(!/^[36]-\d-\d@\d+$/.test(k) || !int(v,0,slot(k.slice(0,5)).alternatives.length)) throw Error('Invalid swap');
+    }
+    clean.swaps={...data.swaps};
+  }
+  if(data.times) {
+    for(const [k,v] of Object.entries(data.times)) {
+      if(!/^(3-[012]|6-[0-5])@\d+$/.test(k)||!Number.isSafeInteger(v)||v<0) throw Error('Invalid time');
+    }
+    clean.times={...data.times};
+  }
   clean.steps={...data.steps};
   clean.accessories=data.accessories.map(({id,slot,name,muscle,sets,low,high,step,from,until})=>{
     if(typeof slot!=='string' || !id.startsWith(slot+'-a') || (until!=null && !int(until,from))) throw Error('Invalid accessory');
@@ -362,6 +387,7 @@ function validate(data) {
 
 let duration=90, remaining=90, deadline=0, timerUsed=false;
 function tick() {
+  updateClocks();
   if(deadline) {
     remaining=Math.max(0,Math.ceil((deadline-Date.now())/1000));
     if(!remaining) {
@@ -393,8 +419,14 @@ document.addEventListener('click',event=>{
   $('#toast').classList.remove('show','undoable');
   $('#toast').replaceChildren();
   const i=Number(arg), e=session()[i];
+  if(['split','day','next','prev','advance'].includes(action)) stopClock();
   switch(action) {
-    case 'train': return train(Number.isInteger(i)?i:nextExercise());
+    case 'train': startClock();return train(Number.isInteger(i)?i:nextExercise());
+    case 'session-clock': return showSessionClock();
+    case 'plates': return showPlates(e);
+    case 'demo': return showDemo(e);
+    case 'swap': return showSwap(e,i);
+    case 'helper-close': return $('#helper').close();
     case 'recap': return recap();
     case 'chart': filter=e.id; page='progress'; dialog.close();render();return window.scrollTo(0,0);
     case 'skip-rest': return skipRest();
@@ -427,7 +459,8 @@ document.addEventListener('click',event=>{
       const target=recommendation(e,records(state,e.id,week()).previous);
       const before=structuredClone(state);
       logResult(state,e,day(),week(),Array(e.sets).fill(target.kg),Array(e.sets).fill(target.reps));
-      return save('Target logged',before);
+      afterLift(e,false);
+      return save(recordMessage(e)||'Target logged',before);
     }
     case 'more': return options(e,i);
     case 'add': return accessory(e);

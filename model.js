@@ -20,6 +20,35 @@ const face = exercise('Face Pull', 1, 12, 12, 1);
 const curl = exercise('Barbell Biceps Curl', 4, 10, 12, 1);
 const squat = exercise('Back Squat', 5, 8, 10);
 const calf = exercise('Standing Calf Raise', 7, 12, 15, 2.5, 4);
+// Append only. A variation's index is part of its permanent workout history ID.
+const substitutes = {
+  'Bench Press':['Dumbbell Chest Press','Machine Chest Press'],
+  'Seated Overhead Shoulder Press':['Seated Dumbbell Shoulder Press','Machine Shoulder Press'],
+  'Lateral Raise':['Cable Lateral Raise','Machine Lateral Raise'],
+  'Triceps Cable Extension':['Dumbbell Triceps Extension','Rope Pushdown'],
+  'Barbell Deadlift':['Dumbbell Deadlift'], 'Deadlift':['Dumbbell Deadlift'],
+  'Lat Pulldown':['Machine Lat Pulldown'],
+  'Seated Cable Row':['Seated Machine Row','Dumbbell Row'],
+  'Face Pull':['Banded Face Pull','Reverse Dumbbell Fly'],
+  'Barbell Biceps Curl':['Dumbbell Curl','Cable Curl'],
+  'Back Squat':['Goblet Squat','Hack Squat'],
+  'Romanian Deadlift':['Dumbbell Romanian Deadlift'],
+  'Leg Press':['Dumbbell Lunge','Hack Squat'],
+  'Leg Curl':['Seated Leg Curl'],
+  'Standing Calf Raise':['Leg Press Calf Raise','Seated Calf Raise'],
+  'Overhead Shoulder Press':['Dumbbell Shoulder Press','Machine Shoulder Press'],
+  'Triceps Pushdown':['Rope Pushdown','Dumbbell Triceps Extension'],
+  'Calf Raise':['Leg Press Calf Raise','Seated Calf Raise'],
+  'Incline Dumbbell Press':['Incline Bench Press','Machine Chest Press'],
+  'Dumbbell Shoulder Press':['Overhead Shoulder Press','Machine Shoulder Press'],
+  'Skull Crusher':['Dumbbell Skull Crusher','Triceps Pushdown'],
+  'Barbell Row':['Dumbbell Row','Seated Cable Row'],
+  'Chin-Up':['Underhand Lat Pulldown','Pull-Up'],
+  'Hammer Curl':['Rope Curl','Dumbbell Curl'],
+  'Dumbbell Lunges':['Reverse Dumbbell Lunge','Leg Press'],
+  'Leg Extension':['Single Leg Extension','Goblet Squat'],
+  'Seated Calf Raise':['Standing Calf Raise','Leg Press Calf Raise']
+};
 const plans = {
   3: [
     [bench, exercise('Seated Overhead Shoulder Press', 1, 8, 10), fly, lateral, exercise('Triceps Cable Extension', 2, 10, 12, 1)],
@@ -35,6 +64,9 @@ const plans = {
     [exercise('Romanian Deadlift', 6, 8), exercise('Dumbbell Lunges', 5, 10, 10, 1), exercise('Leg Extension', 5, 12), exercise('Seated Calf Raise', 7, 15, 15, 2.5, 4)]
   ]
 };
+for(const e of new Set(Object.values(plans).flat(2))) {
+  e.alternatives=[...new Set([...e.alternatives,...(substitutes[e.name]||[])])];
+}
 function fresh() {
   return {version: 1, split: 3, positions: {3: [1, 0], 6: [1, 0]}, history: [], accessories: [], choices: {}, steps: {}};
 }
@@ -61,8 +93,13 @@ function workout(state, day, week) {
     const choices = [base.name, ...base.alternatives];
     const selectedWeek = Math.max(0, ...Object.keys(state.choices)
       .filter(k=>k.startsWith(slot+'@')).map(k=>Number(k.split('@')[1])).filter(w=>w<=week));
-    const choice = state.choices[slot+'@'+selectedWeek] || 0;
-    const main = {...base, name: choices[choice], choices, slot, id: slot + '-' + choice};
+    const usual = state.choices[slot+'@'+selectedWeek] || 0;
+    const pinned = choices.findIndex((_,j)=>state.drafts?.[slot+'-'+j+'@'+week] ||
+      state.history.some(h=>h.id===slot+'-'+j && h.week===week));
+    const choice = pinned>=0 ? pinned : state.swaps?.[slot+'@'+week] ?? usual;
+    const name=choices[choice];
+    const step=choice && /Dumbbell|Rope|Curl|Lateral Raise|Pull-Up/.test(name)?1:base.step;
+    const main = {...base, name, choices, usual, step, slot, id: slot + '-' + choice};
     const extras = state.accessories.filter(a => a.slot === slot && a.from <= week && (!a.until || week < a.until));
     return [main, ...extras].map(e => ({...e, step: state.steps[e.id] ?? e.step}));
   });
@@ -79,7 +116,7 @@ function records(state, id, week) {
 function logResult(state, ex, day, week, weights, reps, hold = false) {
   clearDraft(state,ex,week);
   // A variation chosen in an earlier week must never hide an existing log.
-  if (ex.choices?.length > 1) state.choices[ex.slot+'@'+week] = ex.choices.indexOf(ex.name);
+  if (ex.choices?.length > 1 && state.swaps?.[ex.slot+'@'+week]==null) state.choices[ex.slot+'@'+week] = ex.choices.indexOf(ex.name);
   const entry = {id: ex.id, name: ex.name, muscle: ex.muscle, day, week, split: state.split, weights, reps, hold, time: Date.now()};
   const pos = state.history.findIndex(r => r.id === ex.id && r.week === week);
   if (pos < 0) state.history.push(entry);
@@ -102,7 +139,7 @@ function trackSet(state,ex,day,week,kg,reps,hold=false) {
     logResult(state,ex,day,week,sets.map(s=>s[0]),sets.map(s=>s[1]),hold);
     return true;
   }
-  if (ex.choices?.length>1) state.choices[ex.slot+'@'+week]=ex.choices.indexOf(ex.name);
+  if (ex.choices?.length>1 && state.swaps?.[ex.slot+'@'+week]==null) state.choices[ex.slot+'@'+week]=ex.choices.indexOf(ex.name);
   state.drafts ??= {};
   state.drafts[ex.id+'@'+week]=sets;
   return false;
@@ -125,5 +162,46 @@ function trainingStats(rows) {
   }
   return {sets,reps,best,points:[...weeks.values()].sort((a,b)=>a.week-b.week)};
 }
-if (typeof module !== 'undefined') module.exports = {plans, fresh, workout, logResult, recommendation, records, calendar, trackSet, draftSets, trainingStats};
+// Compute the fewest plates on ONE side. Integer hundredths keep fractional plates exact.
+function plateLoad(total,bar,available) {
+  if (![total,bar].every(x=>Number.isFinite(x)&&x>=0&&x<=2000)||total<bar) return null;
+  const sizes=[...new Set(available.map(n=>Math.round(n*100)))].filter(n=>n>=25&&n<=5000).sort((a,b)=>b-a);
+  if(!sizes.length) return null;
+  const goal=Math.round((total-bar)*100)/2;
+  const step=sizes.reduce((a,b)=>{while(b) [a,b]=[b,a%b];return a;});
+  const end=Math.ceil((goal+sizes.at(-1))/step);
+  const count=Array(end+1).fill(Infinity),last=[];
+  count[0]=0;
+  for(let i=1;i<=end;i++) for(const plate of sizes) {
+    const prev=i-plate/step;
+    if(prev>=0 && count[prev]+1<count[i]) {
+      count[i]=count[prev]+1;last[i]=plate;
+    }
+  }
+  let low=Math.floor(goal/step),high=Math.ceil(goal/step);
+  while(!Number.isFinite(count[low]))low--;
+  while(!Number.isFinite(count[high]))high++;
+  function load(i) {
+    const kg=round(bar+2*i*step/100),plates=[];
+    while(i>0){plates.push(last[i]/100);i-=last[i]/step;}
+    return {kg,plates};
+  }
+  return low===high?[load(low)]:[load(low),load(high)];
+}
+function liftMilestones(history,id,week) {
+  const logs=history.filter(r=>r.id===id&&r.week<=week).sort((a,b)=>a.week-b.week);
+  const current=logs.at(-1);
+  const best=trainingStats(current?[current]:[]).best;
+  const prior=trainingStats(logs.slice(0,-1)).best;
+  const record=!!(current?.week===week && best && prior &&
+    (best.kg>prior.kg || (best.kg===prior.kg&&best.reps>prior.reps)));
+  const recent=logs.slice(-3);
+  const flat=recent.length===3 && recent.every((r,i)=>
+    !r.hold && r.week===current.week-2+i && r.reps.length===current.reps.length &&
+    r.weights.every(kg=>kg===current.weights[0]) && r.reps.every(n=>n>0) &&
+    r.reps.reduce((a,b)=>a+b,0)===current.reps.reduce((a,b)=>a+b,0) &&
+    Math.max(...r.reps)===Math.max(...current.reps) && Math.min(...r.reps)===Math.min(...current.reps));
+  return {record,best,prior,plateau:flat && current.week>=week-1};
+}
+if (typeof module !== 'undefined') module.exports = {plans, fresh, workout, logResult, recommendation, records, calendar, trackSet, draftSets, trainingStats,plateLoad,liftMilestones};
 

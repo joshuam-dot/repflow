@@ -211,7 +211,7 @@
     if(restore) restore.onclick=()=>modal('Replace local workouts?',`<p>Load ${data.history.length} lifts and both plans from this backup? ${revision?'The selected version will also become your latest cloud copy.':''}</p>${submit('Confirm restore')}`,()=>{
       operation(async()=>{
         localStorage.setItem(key,JSON.stringify(data));
-        state=data; storageOK=true; filter=''; render();
+        stopClock(); state=data; storageOK=true; filter=''; render();
         await enable(next);
       });
     });

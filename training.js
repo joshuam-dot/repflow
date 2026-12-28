@@ -77,6 +77,8 @@ function train(index) {
   const kg=saved.at(-1)?.[0] ?? target?.kg ?? '';
   const reps=target?.reps ?? (saved.at(-1)?.[1] || e.low);
   modal(e.name,`${liveTop(e,index)}
+    ${exerciseTools(e,true)}
+    ${milestoneLabel(e)}
     <div class="setheading"><h3>Set ${n+1} of ${e.sets}</h3><div class="set-dots" aria-hidden="true">${Array.from({length:e.sets},(_,j)=>'<i class="'+(j<n?'finished':j===n?'active':'')+'"></i>').join('')}</div></div>
     ${target?`<p class="live-target">Target · ${weightText(target.kg)} × ${target.reps} reps</p>`:''}
     <div class="live-inputs">${stepInput('kg','Weight (kg)',kg,2000,e.step)}${stepInput('reps',e.name==='Dumbbell Lunges'?'Reps per leg':'Reps',reps,999,1)}</div>
@@ -92,6 +94,7 @@ function train(index) {
     ${previous?`<p class="hint">Last time · ${summary(previous)}</p>`:''}
   `,data=>{
     const finished=trackSet(state,e,day(),week(),+data.get('kg'),+data.get('reps'),data.has('hold'));
+    if(finished) afterLift(e,false);
     persistTraining();render();
     if(!finished || nextExercise()>=0) startRest(); else skipRest();
     if(finished) liftComplete(index);
@@ -127,6 +130,7 @@ function liftComplete(index) {
   const next=nextExercise();
   const target=recommendation(e,result);
   modal('Lift saved',`${liveTop(e,index)}
+    ${milestoneLabel(e,true)}
     <h3 class="spaced">${esc(e.name)}</h3><p>${summary(result)}</p>
     <p class="tip">Week ${week()+1} · ${weightText(target.kg)} · ${e.sets} × ${target.reps} reps</p>
     ${next<0?btn('recap','Workout summary','primary wide'):btn('train:'+next,'Next · '+esc(exercises[next].name),'primary wide')}
@@ -138,6 +142,8 @@ function recap() {
   const rows=list.map(e=>records(state,e.id,week()).current).filter(Boolean);
   const {sets,reps}=trainingStats(rows);
   modal('Workout summary',`<p>Week ${week()} · ${nameOfDay(day())}</p>
+    ${clockButton()}
+    ${list.filter(e=>liftMilestones(state.history,e.id,week()).record).map(e=>'<div class="award">'+icon('trophy')+'Personal best · '+esc(e.name)+'</div>').join('')}
     <div class="recap">${[[rows.length,'Lifts'],[sets,'Sets'],[reps,'Reps']].map(([n,label])=>`<div><strong>${n}</strong>${label}</div>`).join('')}</div>
     ${rows.map(r=>`<div class="target summary-line"><span>${esc(r.name)}</span><strong>${summary(r)}</strong></div>`).join('')}
     ${rows.length===list.length?btn('advance','Next workout','primary wide'):btn('train','Resume','primary wide')}
