@@ -111,6 +111,7 @@ function showSwap(e,index) {
     <p class="hint">Each exercise has its own targets. Set your starting weight the first time you use it. Unlogged input for this lift will be cleared.</p>`);
   e.choices.forEach((name,j)=>{
     sheet.querySelector('[data-action="pick-swap:'+j+'"]').onclick=()=>{
+      if(prefs.rememberSwaps){(prefs.swapMemory??={})[(prefs.gym||'default')+'-'+e.slot]=j;storePrefs();}
       const key=e.slot+'@'+week();
       state.swaps??={};
       if($('#permanent').checked){
@@ -170,7 +171,7 @@ function showPlates(e) {
     <div id="plate-output" aria-live="polite"></div>
     <h3>Available plates (kg)</h3>
     <div class="plate-options">${plateSizes.map(kg=>`<label><input type="checkbox" value="${kg}" ${available.includes(kg)?'checked':''}><span>${kg}</span></label>`).join('')}</div>
-    <p class="hint">Total includes the bar. Assumes enough matching pairs of each selected size. Bar and plates are remembered on this device.</p>`);
+    ${inventoryInputs()}<p class="hint">Total includes the bar. Bar and plates are remembered on this device.</p>`);
   const total=sheet.querySelector('[name=total]'),barInput=sheet.querySelector('[name=bar]');
   const output=$('#plate-output');
   function draw(){
@@ -179,9 +180,10 @@ function showPlates(e) {
     if(!sizes.length){output.textContent='Select at least one plate size.';return;}
     try { localStorage.setItem(plateKey,JSON.stringify({bar:+barInput.value,sizes})); } catch {}
     if(!total.checkValidity()){output.textContent='Enter the total to see plates per side.';return;}
-    const loads=plateLoad(+total.value,+barInput.value,sizes);
+    if(!savePlateCounts(sheet)){output.textContent='Enter 0–99 pairs.';return;}
+    const loads=boundedPlates(+total.value,+barInput.value,sizes,prefs.plateCounts);
     if(!loads) {output.textContent='Target is lighter than the bar. Check your bar weight.';return;}
-    output.innerHTML=(loads.length===2?'<p>Exact load unavailable. Nearest totals</p>':'')+loads.map(({kg,plates})=>{
+    output.innerHTML=(!loads.some(l=>l.kg===+total.value)?'<p>Exact load unavailable. Nearest totals</p>':'')+loads.map(({kg,plates})=>{
       const counts=[...new Set(plates)].map(n=>[n,plates.filter(x=>x===n).length]);
       return `<div class="plate-load">
         <div class="row"><strong>${kg} kg total</strong>${input?btn('apply-kg:'+kg,'Use weight','textbutton'):''}</div>
@@ -201,12 +203,12 @@ function showPlates(e) {
 }
 function recordMessage(e,editing) {
   if(editing||records(state,e.id,week()).current?.loadMode) return '';
-  const result=liftMilestones(state.history,e.id,week());
+  const result=liftMilestones(state.history.filter(r=>sameMachine(e,r)),e.id,week());
   if(!result.record) return '';
   return 'New personal best · '+weightText(result.best.kg)+' × '+result.best.reps+' reps';
 }
 function milestoneLabel(e,detail=false) {
-  const result=liftMilestones(state.history,e.id,week());
+  const result=liftMilestones(state.history.filter(r=>sameMachine(e,r)),e.id,week());
   if(result.record&&!records(state,e.id,week()).current?.loadMode) return `<div class="award">${icon('trophy',16)}${detail?recordMessage(e):'Personal best'}</div>`;
   if(!result.plateau) return '';
   return `<div class="stalled">${icon('activity',16)}Possible plateau · 3 weeks</div>`+

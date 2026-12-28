@@ -111,7 +111,7 @@ function workout(state, day, week) {
 }
 function workingResult(r) {
   if(!r?.methods)return r;
-  const use=r.weights.map((_,i)=>i).filter(i=>!['skip','drop'].includes(r.methods[i]?.kind));
+  const use=r.weights.map((_,i)=>i).filter(i=>!['skip','drop','extra'].includes(r.methods[i]?.kind));
   return use.length?{...r,weights:use.map(i=>r.weights[i]),reps:use.map(i=>r.reps[i])}:null;
 }
 function records(state, id, week) {
@@ -130,6 +130,7 @@ function logResult(state, ex, day, week, weights, reps, hold = false) {
   if (ex.choices?.length > 1 && state.swaps?.[ex.slot+'@'+week]==null) state.choices[ex.slot+'@'+week] = ex.choices.indexOf(ex.name);
   const entry = {id: ex.id, name: ex.name, muscle: ex.muscle, day, week, split: state.split, weights, reps, hold, time: Date.now()};
   const pos = state.history.findIndex(r => r.id === ex.id && r.week === week);
+  if(typeof stampResult==='function')stampResult(entry,pos<0?null:state.history[pos]);
   if(pos<0&&typeof loadRule==='function' && loadRule(ex,week).mode==='assisted')entry.loadMode='assisted';
   if(pos>=0&&state.history[pos].loadMode)entry.loadMode=state.history[pos].loadMode;
   if (pos < 0) state.history.push(entry);

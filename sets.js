@@ -5,7 +5,7 @@ const detailId=(e,w=week())=>e.id+'@'+w;
 function methodLabel(m) {
   if(!m)return '';
   return m.kind==='sides'?'L '+displayLoad(m.left)+' '+unit()+' × '+m.lr+' · R '+displayLoad(m.right)+' '+unit()+' × '+m.rr:
-    ({amrap:'AMRAP',skip:'Skipped',drop:'Drop set',fail:'Failed'})[m.kind]||'';
+    ({extra:'Extra',amrap:'AMRAP',skip:'Skipped',drop:'Drop set',fail:'Failed'})[m.kind]||'';
 }
 function extendedSummary(r) {
   return r.weights.map((kg,i)=>{
@@ -17,7 +17,7 @@ function validMethods(value,count) {
   if(!Array.isArray(value)||value.length>count)throw Error('Invalid method count');
   return value.map(m=>{
     if(m==null)return null;
-    if(!['skip','drop','amrap','sides','fail'].includes(m.kind))throw Error('Invalid method');
+    if(!['skip','drop','amrap','sides','fail','extra'].includes(m.kind))throw Error('Invalid method');
     const clean={kind:m.kind};
     if(m.kind==='sides')for(const field of ['left','right','lr','rr']){
       const v=m[field],kg=field.length>2;
@@ -74,7 +74,7 @@ function checkLoad(e,weights) {
 }
 function editSpecial(r) {
   if(!r?.methods)return '';
-  return `<details class="set-extra"><summary>Special set details</summary>${r.methods.map((m,i)=>m?`<label>Set ${i+1}<select name="method${i}">${['standard','skip','fail','amrap','drop','sides'].map(t=>'<option '+(t===m.kind?'selected':'')+'>'+t+'</option>').join('')}</select></label>
+  return `<details class="set-extra"><summary>Special set details</summary>${r.methods.map((m,i)=>m?`<label>Set ${i+1}<select name="method${i}">${['standard','skip','fail','amrap','drop','sides','extra'].map(t=>'<option '+(t===m.kind?'selected':'')+'>'+t+'</option>').join('')}</select></label>
     <div class="fields">${['left','lr','right','rr'].map((f,j)=>`<label>${['Left '+unit(),'L reps','Right '+unit(),'R reps'][j]}${number(f+i,j%2?m[f]??r.reps[i]:displayLoad(m[f]??r.weights[i]),0,j%2?999:displayLoad(2000),j%2?1:.01)}</label>`).join('')}</div>`:'').join('')}<p class="hint">Side fields apply only to left/right sets and override the single weight and reps values. Choose standard to use the regular values.</p></details>`;
 }
 function updateMethods(r,data) {
@@ -95,8 +95,8 @@ function updateMethods(r,data) {
 }
 function plateChange(from,bar,sizes,to) {
   if(from===''||!Number.isFinite(+from)||+from>2000)return '';
-  const prev=plateLoad(+from,bar,sizes);
-  if(prev?.length!==1)return '<p>Check the starting load against your bar and plates.</p>';
+  const prev=boundedPlates(+from,bar,sizes,prefs.plateCounts);
+  if(prev?.length!==1||prev[0].kg!==+from)return '<p>Check the starting load against your bar and plates.</p>';
   const a=prev[0].plates;let i=0;
   while(i<a.length&&a[i]===to[i])i++;
   function group(values){
@@ -126,9 +126,11 @@ function gymSetup() {
 function swapOptions(e) {
   const g=gymProfile(),kit=g?.kit||equipment;
   const choices=e.choices.map((name,j)=>({name,j,type:g?.types?.[name]||equipmentType(name)})).sort((a,b)=>Number(kit.includes(b.type))-Number(kit.includes(a.type)));
+  const preferred=prefs.rememberSwaps&&prefs.swapMemory?.[(prefs.gym||'default')+'-'+e.slot];
+  if(Number.isInteger(preferred))choices.sort((a,b)=>Number(b.j===preferred&&kit.includes(b.type))-Number(a.j===preferred&&kit.includes(a.type)));
   const match=choices.find(x=>kit.includes(x.type)&&x.name!==e.name);
   return `<p class="hint">${muscles[e.muscle]} · ${esc(g?.name||'All equipment')} · ${match?'Suggested alternative · '+esc(match.name):'No listed alternative matches this equipment. Try your exercise library.'}</p>`+
-    choices.map(({name,j,type})=>btn('pick-swap:'+j,esc(name)+(name===e.name?icon('check'):'')+' · '+esc(type)+(kit.includes(type)?'':' (unavailable)'),'secondary wide',name,name===e.name)).join('');
+    choices.map(({name,j,type})=>btn('pick-swap:'+j,(preferred===j?'★ ':'')+esc(name)+(name===e.name?icon('check'):'')+' · '+esc(type)+(kit.includes(type)?'':' (unavailable)'),'secondary wide',name,name===e.name)).join('');
 }
 function warmCheck(e,kg,index) {
   const k=detailId(e)+'-'+kg+'-'+index;

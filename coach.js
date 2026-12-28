@@ -46,7 +46,7 @@ function basicTarget(ex,r,w=week()) {
   const gear=gearFor(ex);
   const e={...ex,step:gear?.step??ex.step};
   const learned=learnedStep(e,w);
-  if(prefs.learned && learned && !gear && !state.steps[e.id])e.step=learned;
+  if(learned && !gear && (!state.steps[e.id]||prefs.learnLift?.[e.id]))e.step=learned;
   const t=recommendation(e,r);
   if(!t) return null;
   const kg=Math.min(...r.weights),reps=Math.min(...r.reps);
@@ -57,7 +57,7 @@ function basicTarget(ex,r,w=week()) {
     if(r.rating==='Easy' && reps<e.high) Object.assign(t,{reps:Math.min(e.high,reps+2),why:'Easy • build up to two reps'});
   }
   if(r.reps.length<e.sets && valid && (t.kg>kg||t.reps>reps))Object.assign(t,{kg,reps:Math.min(reps,e.high),why:'Incomplete working sets • repeat load'});
-  if(t.kg>kg && learned && !gear && !state.steps[e.id])t.why='Learned step • +'+learned+' kg';
+  if(t.kg>kg && learned && !gear && (!state.steps[e.id]||prefs.learnLift?.[e.id]))t.why='Learned step • +'+learned+' kg';
   if(w===week() && prefs.returnMode?.[clockId()] && kg>0 && !draftSets(state,ex,week()).length) {
     const load=round(Math.floor((kg*.9+.000001)/e.step)*e.step);
     if(load>0) Object.assign(t,{kg:Math.min(load,t.kg),reps:e.low,why:'Return mode • lighter starting load'});

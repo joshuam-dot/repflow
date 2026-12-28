@@ -1,9 +1,9 @@
 'use strict';
 
-const swatches=['#ff6935','#67d2a1','#65bbff','#c49aff','#f5d05a','#ff82aa'];
+const swatches=['#ff6935','#67d2a1','#65bbff','#c49aff','#f5d05a','#ff82aa','#bbef93','#ff916d','#85e0e7','#e7d3ae'];
 function pulse(){if(prefs.haptics)navigator.vibrate?.(32);}
 function applyLook(){
-  const root=document.documentElement;
+  const root=document.documentElement;root.classList.toggle('easy-reach',!!prefs.bigControls);root.classList.toggle('simple-view',!!prefs.simpleView);
   root.style.setProperty('--orange',[...swatches,...awardColours].includes(prefs.accent)?prefs.accent:swatches[0]);
   for(const k of ['oled','compact','motion'])root.classList.toggle('studio-'+k,k==='motion'?prefs.motion!==false:!!prefs[k]);
 }
@@ -13,7 +13,7 @@ function profilePanel(){
   modal('Profile & appearance',`<section class="profile-id"><b>${esc(prefs.firstName||'Repflow athlete')}</b><span>${split()}-day program · ${s.sessions.length} sessions · ${s.prs.length} records</span></section>
     <label>First name<input name="name" value="${esc(prefs.firstName||'')}" maxlength="24"></label>
     <h3 class="spaced">Accent colour</h3>
-    <div class="palette">${swatches.map((c,i)=>`<label><input aria-label="${['Orange','Mint','Sky','Lilac','Gold','Rose'][i]}" type="radio" name="accent" value="${c}" ${(prefs.accent||swatches[0])===c?'checked':''}><span style="background:${c}"></span></label>`).join('')}</div>
+    <div class="palette">${swatches.map((c,i)=>`<label><input aria-label="${['Orange','Mint','Sky','Lilac','Gold','Rose','Lime','Coral','Ice','Sand'][i]}" type="radio" name="accent" value="${c}" ${(prefs.accent||swatches[0])===c?'checked':''}><span style="background:${c}"></span></label>`).join('')}</div>
     ${toggle('oled','OLED black background')}${toggle('compact','Compact workout cards')}${toggle('full','Full-screen set tracker')}${toggle('motion','Screen transitions')}${toggle('haptics','Vibrate on save where supported')}
     <h3>Dashboard cards</h3>${[['brief','Check-in and coaching'],['tools','Clock, plates and time budget'],['forecast','Next week'],['rings','Weekly progress rings']].map(([k,n])=>`<label class="checkbox"><input name="card" value="${k}" type="checkbox" ${prefs.cards?.[k]!==false?'checked':''}>${n}</label>`).join('')}
     ${submit('Save profile')}`,data=>{
@@ -68,7 +68,7 @@ function studioAction(a,i){
     case 'meal-week':return mealWeek();
     case 'pantry':return pantry();
     case 'supplements':return supplementList();
-    case 'taken':food.reminders[i].done=dateKey();saveFood();return render();
+    case 'taken':return takeSupplement(i);
     case 'transfer':return transferCentre();
     case 'trash':return recycleBin();
     case 'duplicates':return detectDuplicates();

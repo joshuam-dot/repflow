@@ -1,6 +1,6 @@
 // build-pwa.js stamps each release and its explicit public file list.
-const VERSION = 'ed4bc5c8c052bc95';
-const FILES = ["index.html","app.js","style.css","model.js","training.js","demos.js","gym-tools.js","icons.js","extras.css","programs.js","progression.js","extras.js","meals.js","activity.js","journey.js","studio.css","sets.js","review.js","body.js","kitchen.js","transfer.js","studio.js","daily.css","daily.js","analytics.js","nutrition.js","protection.js","coach.css","coach.js","planner.js","insights.js","journal.js","manifest.webmanifest","icon-192.png","icon-512.png","maskable-512.png","install.css","install.js","backup.js","assets/anton.woff2","assets/inter.woff2","assets/push.webp","assets/pull.webp","assets/legs.webp","assets/muscle.webp"];
+const VERSION = 'c83027c8a694efc4';
+const FILES = ["index.html","app.js","style.css","model.js","training.js","demos.js","gym-tools.js","icons.js","today.css","express.js","performance.js","restore.js","samsung.js","today.js","stock.js","extras.css","programs.js","progression.js","extras.js","meals.js","activity.js","journey.js","studio.css","sets.js","review.js","body.js","kitchen.js","transfer.js","studio.js","daily.css","daily.js","analytics.js","nutrition.js","protection.js","coach.css","coach.js","planner.js","insights.js","journal.js","manifest.webmanifest","icon-192.png","icon-512.png","maskable-512.png","install.css","install.js","backup.js","assets/anton.woff2","assets/inter.woff2","assets/push.webp","assets/pull.webp","assets/legs.webp","assets/muscle.webp"];
 const ROOT = new URL('./', self.location.href).href;
 const PREFIX = 'repflow:' + ROOT + ':';
 const CACHE = PREFIX + VERSION;

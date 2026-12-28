@@ -9,6 +9,7 @@ function foodDay(date,create=false) {
   return food.days[date]||{items:[],water:0};
 }
 function saveFood() {
+  stockAlerts();
   try {localStorage.setItem(foodKey,JSON.stringify(food));return true;}
   catch {
     if(dialog.open) $('#error').textContent='Device storage unavailable. Changes are temporary.';
@@ -18,14 +19,14 @@ function saveFood() {
 }
 function saveDiary() {if(saveFood()){forgetForm();dialog.close();render();}}
 function nutritionPage() {
-  const today=foodDay(diaryDate),plan=today.mode||food.mode,targets=food.targets[plan]||{};
+  const today=foodDay(diaryDate),plan=today.mode||food.mode,targets=dayTargets(diaryDate);
   const sum=key=>round(today.items.reduce((s,x)=>s+(x[key]||0)*x.qty,0));
   const meter=(title,value,key,unit)=>`<div class="food-meter"><div class="line"><b>${title}</b><span>${value}${targets[key]?' / '+targets[key]:''} ${unit}</span></div>
       ${targets[key]?`<progress class="long-bar" max="${targets[key]}" value="${Math.min(value,targets[key])}"></progress>`:''}</div>`;
   return `<div class="sectiontitle"><h1>Nutrition</h1><div class="weeknav"><div>${btn('food-prev',icon('chevron-left'),'icon','Previous date')}
     <input id="diary-date" type="date" value="${diaryDate}" max="${dateKey()}" min="2000-01-01" aria-label="Diary date">
     ${btn('food-next',icon('chevron-right'),'icon','Next date',diaryDate>=dateKey())}</div></div></div>
-    ${kitchenLinks()}<div class="analysis-links">${btn('food-tools','Meal planning & budget','toolbtn')}${btn('fast-food','Quick calories & protein','toolbtn')}</div><div class="food-grid"><div>
+    ${kitchenLinks()}<div class="analysis-links">${btn('stockroom','Food & stock','toolbtn')}${btn('health-import','Samsung Health','toolbtn')}</div><div class="analysis-links">${btn('food-tools','Meal planning & budget','toolbtn')}${btn('fast-food','Quick calories & protein','toolbtn')}</div><div class="food-grid"><div>
       <section class="panel"><div class="line"><h2>${esc(plan)}</h2>${btn('food-plan',icon('target',16)+'Targets','textbutton')}</div>
       ${meter('Energy',sum('kcal'),'kcal','kcal')}${meter('Protein',sum('protein'),'protein','g')}${macros.map(k=>meter(k[0].toUpperCase()+k.slice(1),sum(k),k,'g')).join('')}
       ${today.items.some(x=>macros.some(k=>x[k]==null))?'<p class="hint">Some entries lack macro values. Totals count known values only.</p>':''}
@@ -92,12 +93,13 @@ function editFood(i,seed) {
       const name=data.get('food').trim();if(!name) return $('#error').textContent='Enter a name.';
       const result={timing:data.get('timing'),...extraFoodValues(data),...(x.recipe?{recipe:x.recipe}:{}),name,kcal:+data.get('kcal'),protein:+data.get('protein'),qty:+data.get('qty'),ingredients:data.get('ingredients').trim()};
       const d=foodDay(diaryDate,true);d.mode??=food.mode;
-      if(item) d.items[i]=result;else d.items.push(result);
+      if(item)restoreStock(item);
+      if(item)d.items[i]=chargeStock({...result});else d.items.push(chargeStock({...result}));
       if(data.has('favourite')) {food.meals=food.meals.filter(m=>m.name!==name&&(!result.barcode||m.barcode!==result.barcode));food.meals.unshift(result);}
       saveDiary();
     });
   rememberForm('food-'+diaryDate+'-'+(item?i:seed?.name||seed?.barcode||'new'));
-  if(item) $('[data-action="remove-food"]').onclick=()=>modal('Remove diary entry?',`<p>${esc(item.name)} · ${diaryDate}</p>${submit('Remove food')}`,()=>{day.items.splice(i,1);saveDiary();});
+  if(item) $('[data-action="remove-food"]').onclick=()=>modal('Remove diary entry?',`<p>${esc(item.name)} · ${diaryDate}</p>${submit('Remove food')}`,()=>{restoreStock(item);day.items.splice(i,1);saveDiary();});
 }
 function mealList() {
   const freq=new Map();

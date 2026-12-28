@@ -9,7 +9,7 @@ function cardioHome(){
   modal('Cardio & steps',`<p class="kicker">Week of ${dayLabel(start)}</p>
     <div class="three-stats">${[['min',sum('minutes'),'minutes'],['km',sum('km'),'km'],['steps',steps,'steps']].map(([title,value,k])=>'<div><b>'+value+'</b><small>'+title+(goals[k]?' / '+Number(goals[k]):'')+'</small></div>').join('')}</div>
     <div class="feature-grid">${btn('activity-add','Log or plan','toolbtn')}${btn('walk-goals','Steps & goals','toolbtn')}${btn('intervals','Interval timer','toolbtn')}${btn('recovery-day','Recovery day','toolbtn')}</div>
-    <h3 class="spaced">Trends</h3><div class="fields"><label>Activity<select id="sport">${cardioTypes.map(t=>'<option>'+t+'</option>').join('')}</select></label>
+    ${btn('health-import','Samsung Health · steps & sleep','secondary wide')}<h3 class="spaced">Trends</h3><div class="fields"><label>Activity<select id="sport">${cardioTypes.map(t=>'<option>'+t+'</option>').join('')}</select></label>
     <label>Metric<select id="metric"><option>Distance</option><option>Duration</option><option>Pace</option></select></label></div>
     <div id="activity-plot"></div><div id="run-records"></div>
     <h3 class="spaced">Schedule & history</h3>${sorted.map(x=>btn('sport-edit:'+x.i,esc(x.date)+' · '+esc(x.type)+' · '+Number(x.minutes)+' min · '+Number(x.km)+' km'+(x.planned?' · planned':''),'secondary wide')).join('')||'<p>No activities logged.</p>'}

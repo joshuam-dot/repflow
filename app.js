@@ -53,7 +53,7 @@ function persistTraining() {
       validate(state);
       const before=localStorage.getItem(key),after=JSON.stringify(state);
       localStorage.setItem(key,after);
-      archiveWorkouts(before,after);
+      archiveWorkouts(before,after);dailyCopy();
     }
     catch { storageOK = false; }
   }
@@ -112,7 +112,8 @@ function forecast() {
   </section>`;
 }
 function card(e, index) {
-  const {current, previous} = records(state,e.id,week());
+  const {current, previous:latest} = records(state,e.id,week());
+  const previous=profileResult(e,latest,week());
   const draft=draftSets(state,e,week());
   const target = targetFor(e,previous);
   const name = esc(e.name);
@@ -147,8 +148,8 @@ function dashboard() {
         <div class="stats">${icon('dumbbell',18)}${total} exercises <i></i> ${icon('layers',17)}${sets} sets</div>
         ${done===total || state.short?.[clockId()] || nextExercise()<0 ? btn('recap',icon('circle-check',17)+'Summary','start') : btn('train',icon('play',16)+(started?'Resume':'Start workout'),'start')}
       </section>
-      ${prefs.cards?.brief===false?"":dailyPanel()}${progressRings()}
-      <div class="session-tools" ${prefs.cards?.tools===false?"hidden":""}>${clockButton()}${btn('plates',icon('weight',16)+'Plates','toolbtn','Plate calculator')}${btn('budget',icon('timer',16)+(prefs.limits[clockId()]?prefs.limits[clockId()]+' min':'Short on time?'),'toolbtn','Time available')}</div>${budgetStrip()}${quickList()}
+      ${homeModules()}
+      ${budgetStrip()}
       <div class="row heading"><h2>Exercises${btn('order',icon('repeat-2',16)+'Order','order-btn','Reorder exercises')}</h2><div class="progress"><span><strong>${done}</strong> / ${total} complete</span><progress max="${total}" value="${done}"></progress></div></div>
       ${done && done<total && nextExercise()>=0 && !state.short?.[clockId()] ? btn('unfinished','Next up · '+esc(exercises[nextExercise()].name),'nextup') : ''}
       <div class="lifts">${queueIndices(exercises).map(i=>card(exercises[i],i)).join('')}</div>
@@ -173,7 +174,7 @@ function progressPage() {
   const entries = state.history.filter(r=>r.split===split()).sort((a,b)=>b.week-a.week || b.day-a.day || b.time-a.time);
   const options = new Map(entries.map(r=>[r.id,r.name]));
   if (!options.has(filter)) filter = '';
-  const rows = entries.filter(r=>!filter || r.id===filter);
+  const rows = entries.filter(r=>!filter || r.id===filter&&sameMachine({id:filter},r));
   const stats=trainingStats(rows);
   return `<div class="sectiontitle"><h1>Progress</h1>${switches()}</div>
     ${entries.length ? `<section class="panel history"><div class="row"><h2>Lift history</h2>
@@ -194,7 +195,7 @@ function render() {
   displayRelease();
 }
 function modal(title, body, onSave) {
-  dialog.classList.remove("one-hand","immersive","focused");dialog.ontouchstart=dialog.ontouchend=null;
+  stopSplit();dialog.classList.remove("one-hand","immersive","focused");dialog.ontouchstart=dialog.ontouchend=null;
   dialog.innerHTML = `<div class="row modalhead"><h2 id="dialogTitle">${esc(title)}</h2>${btn('close',icon('x',21),'icon','Close')}</div>
     <form>${body}<div id="error" role="alert"></div></form>`;
   $('dialog form').onsubmit = event => {
@@ -211,7 +212,8 @@ function number(name, value, min=0, max=100, step=1, extra='') {
   return `<input type="number" name="${name}" inputmode="${step===1?'numeric':'decimal'}" min="${min}" max="${max}" step="${step}" value="${value}" required ${extra}>`;
 }
 function logDialog(e) {
-  const {previous,current} = records(state,e.id,week());
+  const {previous:latest,current} = records(state,e.id,week());
+  const previous=profileResult(e,latest,week());
   const target = targetFor(e,previous);
   const mixed = current ? new Set(current.weights).size>1 : !!target?.parts;
   const count = target?.reps ?? e.low;
@@ -251,7 +253,7 @@ function logDialog(e) {
     if(current?.methods){edited.methods=current.methods;updateMethods(edited,data);}
     recordRir(e,data);
     if(current) edited.time=current.time;
-    afterLift(e,!!current);
+    afterLift(e,!!current);if(!current)celebrateSet(e);
     const next=targetFor(e,records(state,e.id,week()).current,week()+1);
     save(recordMessage(e,current)||'Week '+(week()+1)+' target · '+targetText(e,next),before);
   });
@@ -292,7 +294,8 @@ function logDialog(e) {
 }
 function options(e, i) {
   const r = records(state,e.id,week());
-  const next = targetFor(e,r.current||r.previous,r.current?week()+1:week());
+  const nextLift=(r.current&&session(day(),week()+1).find(x=>x.id===e.id))||e;
+  const next = targetFor(nextLift,r.current||r.previous,r.current?week()+1:week());
   const canSwap = e.choices?.length>1 && !draftSets(state,e,week()).length;
   modal(e.name,`
     <p>${muscles[e.muscle]} · ${countText(e)}</p>
@@ -301,7 +304,7 @@ function options(e, i) {
     ${!r.current?btn('train:'+i,icon('play',15)+'Track one set at a time','track-link'):''}
     ${state.history.some(item=>item.id===e.id)?btn('chart:'+i,icon('trending-up')+'View progress','textbutton wide'):''}
     ${r.previous?`<p>Week ${r.previous.week} · ${summary(r.previous)}</p>`:''}
-    ${next?`<p class="tip">${r.current?'Next week':'Target'} · ${targetText(e,next)}<br>${next.why}</p>`:''}
+    ${next?`<p class="tip">${r.current?'Next week':'Target'} · ${targetText(nextLift,next)}<br>${next.why}</p>`:''}
     ${!e.from ? btn('add:'+i,icon('plus')+'Add accessory to this exercise','secondary wide') : btn('remove:'+i,icon('trash-2')+'Retire accessory','danger wide')}
     ${canSwap?`<label>Default variation<select name="choice" ${r.current?'disabled':''}>${e.choices.map((n,j)=>`<option value="${j}" ${j===e.usual?'selected':''}>${n}</option>`).join('')}</select></label>${r.current?'<p class="hint">This lift is logged. Change variations in a new week.</p>':''}`:''}
     ${e.from?`<p class="tip">Weekly · ${nameOfDay(day())} · since week ${e.from}. ${state.links?.[e.id]?'Progression shared across days.':'Targets use this accessory’s own working sets.'}</p>`:""}${coachFields(e)}
@@ -373,7 +376,7 @@ function settings() {
     ${btn('rules',icon('info')+'How targets work','secondary wide')}
     ${btn('privacy',icon('circle-check')+'Privacy lock','secondary wide')}
     ${btn('release',icon('zap')+'What’s new','secondary wide')}
-    ${btn('check-data','Data checks & reminders','secondary wide')}${backupHealth()}${window.repflowCloud?.panel() || ''}
+    ${btn('check-data','Data checks & reminders','secondary wide')}${btn('migration','Phone migration checklist','secondary wide')}${backupHealth()}${window.repflowCloud?.panel() || ''}
     ${btn('recovery',icon('history')+'Recovery snapshots','secondary wide')}
     ${btn('csv',icon('download')+'Export workouts to CSV','secondary wide')}
     <h3 class="spaced">Local backup</h3><p>Backups include workouts, ratings, reps in reserve, goals and supersets. Device settings, exercise notes, nutrition, check-ins, measurements and photos stay on this device and are lost if you clear site data.</p>
@@ -385,9 +388,9 @@ function settings() {
     if(!file) return;
     try {
       const restored=validate(JSON.parse(await file.text()));
-      modal('Replace current data?',`<p>Restore ${restored.history.length} logged lifts and both plans from the backup? This replaces your training log, ratings, goals and pairs. Device-only data stays here.</p>${submit('Restore backup')}`,()=>{
+      modal('Replace current data?',`${historyDiff(restored)}${selectiveButton(restored)}<p>Restore ${restored.history.length} logged lifts and both plans from the backup? This replaces your training log, ratings, goals and pairs. Device-only data stays here.</p>${submit('Restore backup')}`,()=>{
         stopClock();state=restored; storageOK=true; filter=''; save('Backup restored');
-      });
+      });bindSelective(restored);
     } catch { $('#error').textContent='Choose a valid Repflow backup.'; }
   };
 }
@@ -425,8 +428,8 @@ function validate(data) {
     if(typeof slot!=='string' || !id.startsWith(slot+'-a') || (until!=null && !int(until,from))) throw Error('Invalid accessory');
     return {id,slot,name,muscle,sets,low,high,step,from,until,...(startKg!=null?{startKg}:{})};
   });
-  clean.history=data.history.map(({id,name,muscle,day,week,split,weights,reps,hold,time,rating,rir,methods,loadMode})=>({
-    id,name,muscle,day,week,split,weights,reps,hold:!!hold,time,...(loadMode==="assisted"?{loadMode}:{}),...(ratings.includes(rating)?{rating}:{}),...(int(rir,0,5)?{rir}:{}),...(methods?{methods:validMethods(methods,reps.length)}:{})
+  clean.history=data.history.map(({id,name,muscle,day,week,split,weights,reps,hold,time,rating,rir,methods,loadMode,gymId})=>({
+    id,name,muscle,day,week,split,weights,reps,hold:!!hold,time,...(typeof gymId==='string'&&/^\d{1,20}$/.test(gymId)?{gymId}:{}),...(loadMode==="assisted"?{loadMode}:{}),...(ratings.includes(rating)?{rating}:{}),...(int(rir,0,5)?{rir}:{}),...(methods?{methods:validMethods(methods,reps.length)}:{})
   }));
   planFields(data,clean,id,int,val);
   for(const [key,sets] of Object.entries(data.drafts || {})) {
@@ -455,7 +458,7 @@ function validate(data) {
 
 let duration=90, remaining=90, deadline=0, timerUsed=false;
 function tick() {
-  updateClocks();
+  watchTick();updateClocks();
   checkReminder();
   if(deadline) {
     remaining=Math.max(0,Math.ceil((deadline-Date.now())/1000));
@@ -491,6 +494,21 @@ document.addEventListener('click',event=>{
   const i=Number(arg), e=session()[i];
   if(['split','day','next','prev','advance'].includes(action)) stopClock();
   switch(action) {
+    case 'today-panel':return todayPanel();
+    case 'home-layout':return homeLayout();
+    case 'workout-menu':return workoutMenu();
+    case 'date-session':return sessionDate();
+    case 'station':return photoPanel(e);
+    case 'extra-set':return extraSet(e);
+    case 'simulate':return simulator(e);
+    case 'performance':return performanceReport();
+    case 'patterns':return patterns();
+    case 'return-plan':return comeback();
+    case 'stockroom':return stockroom();
+    case 'health-import':return samsungPanel();
+    case 'migration':return migrationChecklist();
+    case 'daily-copies':return dailyCopies();
+    case 'verify-json':return verifyWorkoutFile();
     case 'hub':return toolsHub();
     case 'routines':return routines();
     case 'routine-open':return routineOpen(i,+button.dataset.action.split(':')[2]);
@@ -586,11 +604,12 @@ document.addEventListener('click',event=>{
       position()[1]=i; page='workout'; save(); return window.scrollTo(0,0);
     case 'log': return logDialog(e);
     case 'hit': {
+      if(!e||records(state,e.id,week()).current||draftSets(state,e,week()).length)return;
       const target=targetFor(e,records(state,e.id,week()).previous);
       if(!target||target.manual) return logDialog(e);
       const before=structuredClone(state);
       logResult(state,e,day(),week(),target.parts?.map(x=>x.kg)??Array(e.sets).fill(target.kg),target.parts?.map(x=>x.reps)??Array(e.sets).fill(target.reps));
-      pulse();afterLift(e,false);
+      pulse();afterLift(e,false);celebrateSet(e);
       return save(recordMessage(e)||'Target logged',before);
     }
     case 'more': return options(e,i);
@@ -629,11 +648,12 @@ main.addEventListener('change',event=>{
   if(event.target.id==='diary-date'&&event.target.value&&event.target.checkValidity()) {diaryDate=event.target.value;render();}
   if(event.target.id==='filter') { filter=event.target.value; render(); }
 });
+dialog.addEventListener('close',()=>{if(pendingHealth)setTimeout(receiveHealth,0);});
 dialog.addEventListener('click',event=>{
-  if(event.target===dialog && !dialog.matches(':hover')) dialog.close();
+  if(event.target===dialog && !dialog.matches(':hover')&&(!prefs.guardTaps||!trackingLift))dialog.close();
 });
 $('header [data-action="settings"]').innerHTML=icon('settings',20);
-showAvatar();refreshMass();restoreTimer();
+installWorkoutGuard();showAvatar();refreshMass();restoreTimer();
 wakeScreen();
 tick();
 setInterval(tick,500);
@@ -642,4 +662,4 @@ setInterval(()=>{
   if($('.daily-tasks')&&!dialog.open)$('.daily-tasks').outerHTML=dueItems();
 },30000);
 render();
-lockScreen();
+lockScreen();dailyCopy();receiveHealth();

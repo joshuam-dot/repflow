@@ -203,7 +203,7 @@
     const same=id===await fingerprint(validate(state));
     if(!dialog.open) return;
     modal(revision?'Review earlier backup':'Review cloud copy',`
-      <p class="tip">Cloud · ${data.history.length} lifts · ${data.accessories.length} accessories<br>
+      ${historyDiff(data)}<p class="tip">Cloud · ${data.history.length} lifts · ${data.accessories.length} accessories<br>
       This device · ${state.history.length} lifts · ${state.accessories.length} accessories</p>
       <p>${same?'Your saved lifts match.':'Restoring replaces the workouts on this device. Export a local backup first if you want to keep both.'}</p>
       ${same && !revision ? btn('cloud-match','Connect matching log','primary wide') : btn('cloud-restore',revision?'Restore as latest backup':'Restore cloud copy','primary wide')}
@@ -295,7 +295,7 @@
   });
   storage('read').then(saved=>{
     link=saved;
-    if(link) changed(100);
+    if(link) changed(100);else paint();
   }).catch(()=>{
     problem='Unable to open backup settings on this device.';
     paint();

@@ -94,16 +94,22 @@ function dailyCheck() {
     <label>First name · optional<input name="firstName" maxlength="24" value="${esc(prefs.firstName||'')}" placeholder="For your daily greeting"></label>
     <label>Sleep last night (hours)${number('sleep',data.sleep??'',0,24,.01)}</label>
     ${[['energy','Energy',['Very low','Low','Average','High','Very high']],['sore','Soreness',['None','Mild','Moderate','High','Very high']]].map(([id,title,options])=>`<label>${title}<select name="${id}">${options.map((name,n)=>`<option value="${n}" ${(data[id]??2)===n?'selected':''}>${name}</option>`).join('')}</select></label>`).join('')}
-    <p class="hint">A personal check-in score based equally on sleep (up to 8 hours), energy and low soreness. It never changes your weights or measures medical fitness.</p>${submit('Save check-in')}`,form=>{
+    ${checkInExtras(data)}<p class="hint">A personal summary of sleep, energy and soreness. Stress and motivation count when provided. It never changes your weights or measures medical fitness.</p>${submit('Save check-in')}`,form=>{
       prefs.firstName=form.get('firstName').trim();storePrefs();
       const today=foodDay(dateKey(),true);
       for(const k of ['sleep','energy','sore']) today[k]=+form.get(k);
+      for(const k of ['stress','motivation'])today[k]=form.get(k)===''?null:+form.get(k);
+      today.areas=muscles.map((_,i)=>form.get('sore'+i)===''?null:+form.get('sore'+i));
       if(saveFood()) {dialog.close();render();}
     });
 }
 function readiness() {
   const d=foodDay(dateKey());
-  return d.energy==null||d.sleep==null?null:Math.round(100*(Math.min(1,d.sleep/8)+d.energy/4+(4-d.sore)/4)/3);
+  if(d.energy==null||d.sleep==null)return null;
+  const values=[Math.min(1,d.sleep/8),d.energy/4,(4-d.sore)/4];
+  if(d.stress!=null)values.push((4-d.stress)/4);
+  if(d.motivation!=null)values.push(d.motivation/4);
+  return Math.round(100*values.reduce((a,b)=>a+b,0)/values.length);
 }
 function finishForecast() {
   const plan=priorityPlan(),list=session();

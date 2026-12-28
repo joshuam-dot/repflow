@@ -38,10 +38,11 @@ function activityStats(offset=0) {
     if(!bySession.has(id)) bySession.set(id,[]);
     bySession.get(id).push(r);
     if(r.loadMode)continue;
-    const best=trainingStats([r]).best,prior=bests.get(r.id);
+    const bestKey=prefs.gymSpecific?.[r.id]?r.id+'-'+(r.gymId||''):r.id;
+    const best=trainingStats([r]).best,prior=bests.get(bestKey);
     if(!prior||best.kg>prior.kg||best.kg===prior.kg&&best.reps>prior.reps) {
       if(prior) prs.push({r,best});
-      bests.set(r.id,best);
+      bests.set(bestKey,best);
     }
   }
   const sessions=[],weeks={};

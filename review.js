@@ -4,7 +4,7 @@ function recentLoads(id,before=Infinity) {
   return state.history.filter(r=>r.id===id&&r.week<before).sort((a,b)=>a.week-b.week).map(workingResult).filter(Boolean);
 }
 function attempts(e,before) {
-  const list=recentLoads(e.id,before),steps=[];
+  const list=recentLoads(e.id,before).filter(r=>sameMachine(e,r)&&!r.loadMode),steps=[];
   for(let i=1;i<list.length;i++){
     const now=list[i],prev=list[i-1],gain=round(Math.min(...now.weights)-Math.min(...prev.weights));
     if(gain>0&&gain<=50)steps.push({gain,hit:Math.min(...now.reps)>=e.low&&now.rating!=='Failed'});
@@ -12,7 +12,7 @@ function attempts(e,before) {
   return steps.slice(-15);
 }
 function learnedStep(e,w){
-  if(!prefs.learned)return null;
+  if(!prefs.learned&&!prefs.learnLift?.[e.id])return null;
   const list=attempts(e,w);
   const wins=[...new Set(list.map(x=>x.gain))].map(gain=>{
     const similar=list.filter(x=>x.gain===gain),hits=similar.filter(x=>x.hit).length;

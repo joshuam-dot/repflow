@@ -30,7 +30,7 @@ function detectDuplicates(){
     const k=[r.split,r.name.toLowerCase(),dayOf(r),r.weights.join('/'),r.reps.join('/')].join('|');
     if(seen.has(k))list.push([seen.get(k),r]);else seen.set(k,r);
   }
-  modal('Duplicate check',`<p>Matching exercise, date, weight and reps in the same program. These may be intentional. Nothing is deleted automatically.</p>
+  modal('Duplicate check',`${duplicateSessions()}<p>Matching exercise, date, weight and reps in the same program. These may be intentional. Nothing is deleted automatically.</p>
   ${list.map(([a,b],i)=>`<div class="plan-item"><b>${esc(a.name)} · ${dayOf(a)}</b><p>${summary(a)}</p><div class="line">${[a,b].map((r,j)=>btn('duplicate:'+i+':'+j,'Review W'+r.week+' D'+(r.day+1),'toolbtn')).join('')}</div></div>`).join('')||'<p>No possible duplicates found.</p>'}`);
   list.forEach((pair,i)=>pair.forEach((r,j)=>$('[data-action="duplicate:'+i+':'+j+'"]').onclick=()=>editHistory(state.history.indexOf(r))));
 }
@@ -131,7 +131,7 @@ function transferCentre(){
   modal('Backup & phone transfer',`<p id="usage">Checking storage…</p>
     ${btn('seal','Create encrypted backup','primary wide')}
     ${btn('unseal','Check or restore encrypted file','secondary wide')}
-    ${btn('duplicates','Check duplicate workouts','secondary wide')}
+    ${btn('migration','Phone migration checklist','secondary wide')}${btn('daily-copies','Daily copies','secondary wide')}${btn('verify-json','Verify workout JSON','secondary wide')}${btn('duplicates','Check duplicate workouts','secondary wide')}
     ${btn('trash','Deleted lifts','secondary wide')}
     <p class="hint">Move the file privately to your new phone. Open Repflow there, verify the file here, then restore. Check your history before clearing the old device. Connect cloud backup separately. Photos, illustrations, PINs, unfinished form fields and account tokens stay behind.</p>`);
   navigator.storage?.estimate?.().then(info=>{
@@ -164,9 +164,9 @@ function encryptedFile(restore) {
         const restored=await unseal(await data.get('bundle').text(),secret);
         if(!form.isConnected||!dialog.open)return;
         const categories=[restored.settings?'device settings':'',restored.nutrition?'nutrition':'',restored.measurements?'measurements':''].filter(Boolean);
-        modal('Integrity check passed',`<p>Created ${restored.created} · ${restored.workouts.history.length} lifts · ${restored.workouts.accessories.length} accessories.</p>
+        modal('Integrity check passed',`${historyDiff(restored.workouts)}${selectiveButton(restored.workouts)}<p>Created ${restored.created} · ${restored.workouts.history.length} lifts · ${restored.workouts.accessories.length} accessories.</p>
           <p>Restoring replaces both workout programs${categories.length?' and '+categories.join(', '):''}. An active cloud connection will back up the restored workouts. Export your current records first to keep a separate copy.</p>
-          <label class="checkbox"><input type="checkbox" required> Replace these records on this device</label>${submit('Restore verified file')}${btn('close','Close without restoring','secondary wide')}`,()=>restoreBundle(restored));
+          <label class="checkbox"><input type="checkbox" required> Replace these records on this device</label>${submit('Restore verified file')}${btn('close','Close without restoring','secondary wide')}`,()=>restoreBundle(restored));bindSelective(restored.workouts);
       }
     }catch{if(form.isConnected)$('#error').textContent=restore?'Unable to verify. Check the file and passphrase. No records changed.':'Could not verify the export. Check storage and selected data.';}
     finally{button.disabled=false;}

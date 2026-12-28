@@ -37,12 +37,12 @@ async function recoveryList() {
     ${recoveryProblem?'<p class="warning">A recent copy could not be saved.</p>':''}
     ${items.map(({time,workouts:w},i)=>btn('recover:'+i,esc(new Date(time).toLocaleString('en-GB'))+' · '+w.history.length+' lifts · '+Object.keys(w.drafts||{}).length+' drafts','secondary wide')).join('')||'<p>No previous versions yet.</p>'}`);
     items.forEach(({workouts:w},i)=>$('[data-action="recover:'+i+'"]').onclick=()=>{
-      modal('Restore saved workouts?',`<p>Replace ${state.history.length} lifts with ${w.history.length} lifts from this version? This affects both programs. A connected cloud backup will receive the restored version.</p>
+      modal('Restore saved workouts?',`${historyDiff(w)}${selectiveButton(w)}<p>Replace ${state.history.length} lifts with ${w.history.length} lifts from this version? This affects both programs. A connected cloud backup will receive the restored version.</p>
         <p class="hint">Latest entries in this copy</p>${w.history.slice(-4).map(r=>'<p>'+esc(r.name)+' · W'+r.week+' · '+summary(r)+'</p>').join('')}
         ${submit('Confirm restore')}${btn('recovery','Cancel','secondary wide')}`,()=>{
           const previous=structuredClone(state);
           stopClock();state=validate(w);storageOK=true;viewedWeek=0;filter='';page='workout';save('Workouts restored',previous);
-        });
+        });bindSelective(w);
     });
   } catch {modal('Recovery unavailable','<p>Browser storage unavailable. Export your log under Settings.</p>');}
 }
@@ -138,14 +138,14 @@ function lockScreen() {
     input.value='';
     if(digest===entry[recover?'recovery':'digest'] && !document.hidden) {
       if(recover)localStorage.removeItem(lockKey);
-      cover.close();cover.remove();document.documentElement.classList.remove('private');
+      cover.close();cover.remove();document.documentElement.classList.remove('private');receiveHealth();
     } else {alert.textContent='Unable to unlock. Try again.';setTimeout(()=>pending=false,1000);}
   };
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)lockScreen();});
 window.addEventListener('pagehide',lockScreen);
 window.addEventListener('storage',ev=>{if(ev.key===lockKey){if(ev.newValue)lockScreen();else{$('#privacy-screen')?.remove();document.documentElement.classList.remove('private');}}});
-const releaseKey='repflow.release.training.2';
+const releaseKey='repflow.release.today.1';
 const priorInstall=(()=>{try{return !!localStorage.getItem(key);}catch{return false;}})();
 function acknowledgeRelease(){
   try{localStorage.setItem(releaseKey,'seen');}catch{}
@@ -159,7 +159,7 @@ function displayRelease(){
 }
 function releaseNotes() {
   modal('What’s new',`<p class="kicker">Repflow · Training studio</p>
-    <h3>New this release</h3><p>Open More for gym controls, calendar, cardio, meals and your journey. Tap ⋮ on a lift to edit future sets, pause it or select a progression rule. Accessories can also move or share progress across days.</p><p>Custom programs stay separate. Use encrypted transfer with settings and nutrition to save personal tools. Profile pictures stay on this device.</p><h3>Training studio</h3><p>Open Insights for coaching reviews, training analysis and transformation reports. Use Program to customise blocks and gym equipment. Choose set types during a workout.</p>
+    <h3>Today &amp; Samsung Health</h3><p>Open More for your daily briefing, workout setup, performance, shopping and Samsung Health. The optional Android helper reads steps and sleep on request. Choose your own home layout and enable new gym controls separately.</p><h3>Training tools</h3><p>Open More for gym controls, calendar, cardio, meals and your journey. Tap ⋮ on a lift to edit future sets, pause it or select a progression rule. Accessories can also move or share progress across days.</p><p>Custom programs stay separate. Use encrypted transfer with settings and nutrition to save personal tools. Profile pictures stay on this device.</p><h3>Training studio</h3><p>Open Insights for coaching reviews, training analysis and transformation reports. Use Program to customise blocks and gym equipment. Choose set types during a workout.</p>
     <p>Nutrition now includes South African products, recipes, barcode lookup and pantry tools. Settings adds appearance controls, encrypted transfers and a deleted lifts bin.</p>
     <h3>Workout</h3><p>Daily check-ins, reordering, quick rep corrections, smart rest, reps in reserve and return mode. Try one-handed mode under Coaching & equipment.</p>
     <h3>Insights</h3><p>Trends, monthly reports, goal forecasts, milestones, personal records and photo comparisons.</p>

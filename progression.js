@@ -2,7 +2,7 @@
 const unit=()=>prefs.pounds?'lb':'kg';
 const displayLoad=kg=>kg===''?'':round(kg*(prefs.pounds?2.20462262:1));
 const inputLoad=v=>round(v/(prefs.pounds?2.20462262:1));
-const ruleNames={regular:'Handbook',individual:'Progress each set separately',assisted:'Assisted · reduce assistance',body:'Added weight · adjust for body mass',percent:'Percentage of training max',steady:'Fixed load · progress reps'};
+const ruleNames={regular:'Handbook',individual:'Progress each set separately',assisted:'Assisted · reduce assistance',body:'Added weight · adjust for body mass',percent:'Percentage of training max',bank:'Total reps · rep bank',steady:'Fixed load · progress reps'};
 let weighIns=[];
 async function refreshMass(){
   try{weighIns=(await journalStore('measurements','getAll')).filter(x=>x.values[0]>0);if(page==='workout'&&!dialog.open&&Object.values(prefs.training||{}).some(x=>x.mode==='body'))render();}catch{}
@@ -20,6 +20,7 @@ function targetText(e,t){
   return (t.assisted?displayLoad(t.kg)+' '+unit()+' assistance':weightText(t.kg))+' · '+e.sets+' × '+t.reps+' reps';
 }
 function targetFor(e,previous,w=week()){
+  previous=profileResult(e,previous,w);
   const rule=loadRule(e,w),gear=gearFor(e),step=gear?.step||e.step,seed=state.seeds?.[e.id];
   const r=workingResult(previous);
   const base=basicTarget(e,previous,w);
@@ -39,8 +40,16 @@ function targetFor(e,previous,w=week()){
     if(!r.hold&&!review&&n>=e.high&&r.weights.length>=e.sets&&r.weights.every(x=>x===kg)&&kg>0)return custom(kg-step,e.low,'All sets at ceiling · less assistance',true);
     return custom(kg,Math.min(e.high,n+Number(!r.hold&&!review)),'Keep assistance · build reps',true);
   }
-  if(!r&&seed&&seed.w<=w)return custom(seed.kg,seed.n,'Copied starting target');
+  const plan=prefs.returnPlan?.[split()],planned=plan?.loads?.[e.id]?.[w-plan.w];
+  if(planned&&r&&plan.gym===prefs.gym&&rule.mode==='regular'&&!draftSets(state,e,w).length){
+    const t=custom(Math.min(planned,base.kg),e.low,'Approved return · step '+(w-plan.w+1)+' / 2');
+    if(base.manual)t.manual=true;
+    return t;
+  }
+  if(!r&&seed&&seed.w<=w&&!prefs.gymSpecific?.[e.id])return custom(seed.kg,seed.n,'Copied starting target');
   if(r&&(lighter||review||r.hold||prefs.adaptive&&['Difficult','Failed'].includes(r.rating)))return base;
+  if(r&&rule.mode==='bank')return bankTarget(e,r,step,custom,base,rule);
+  if(r&&rule.mode==='regular'&&rule.protect&&oneOffMiss(e,r))return {...base,kg:Math.min(...r.weights),reps:e.low,manual:true,why:'Single dip after two successes · review the last weight before repeating'};
   if(rule.mode==='percent'&&rule.max>0&&rule.percent>0){
     const exact=rule.max*rule.percent/100;
     const t=custom(gear?exact:Math.floor((exact+.000001)/step)*step,e.low,Number(rule.percent)+'% of '+weightText(rule.max)+' · rounded down');
@@ -65,11 +74,12 @@ function targetFor(e,previous,w=week()){
   return base;
 }
 function liftActions(e,i){
-  return '<div class="feature-grid">'+btn('strategy:'+i,'Progression','toolbtn')+btn('revise:'+i,'Sets & pauses','toolbtn')+btn('star-lift:'+i,prefs.stars?.includes(e.id)?'★ Favourite':'☆ Favourite','toolbtn')+(e.from?btn('distribute:'+i,'Copy / move','toolbtn'):'')+btn('restore-lift:'+i,'Older versions','toolbtn')+'</div>';
+  return '<div class="feature-grid">'+btn('strategy:'+i,'Progression','toolbtn')+btn('revise:'+i,'Sets & pauses','toolbtn')+btn('star-lift:'+i,prefs.stars?.includes(e.id)?'★ Favourite':'☆ Favourite','toolbtn')+(e.from?btn('distribute:'+i,'Copy / move','toolbtn'):'')+btn('restore-lift:'+i,'Older versions','toolbtn')+btn('simulate:'+i,'Simulate targets','toolbtn')+btn('station:'+i,'Setup photo','toolbtn')+(records(state,e.id,week()).current&&e.sets<10?btn('extra-set:'+i,'Extra set','toolbtn'):'')+'</div>';
 }
 function progressionPanel(e){
   const saved=prefs.training?.[e.id]||{mode:'regular'},w=week()+Number(!!records(state,e.id,week()).current);
-  const previous=records(state,e.id,w).previous,t=targetFor(e,previous,w);
+  e=session(day(),w).find(x=>x.id===e.id)||e;
+  const previous=profileResult(e,records(state,e.id,w).previous,w),t=targetFor(e,previous,w);
   const trial=saved.weeks,history=state.history.filter(r=>r.id===e.id).sort((a,b)=>a.week-b.week);
   const before=history.filter(r=>r.week<saved.start).at(-1),during=history.filter(r=>r.week>=saved.start&&r.week<saved.start+trial).at(-1);
   modal('Progression',`<h3>${esc(e.name)}</h3><p>W${w} · ${targetText(e,t)}</p>
@@ -77,22 +87,23 @@ function progressionPanel(e){
     ${trial?'<p>Trial W'+saved.start+'–'+(saved.start+trial-1)+' · '+(w>=saved.start+trial?'finished':'in progress')+'<br>Before · '+(before?summary(before):'No baseline')+'<br>Trial · '+(during?summary(during):'Awaiting results')+'</p>':''}
     <label>Method on this device<select name="mode">${Object.entries(ruleNames).map(([key,title])=>'<option value="'+key+'" '+(saved.mode===key?'selected':'')+'>'+title+'</option>').join('')}</select></label>
     <div id="max-fields" class="fields"><label>Training max (kg)${number('max',Number(saved.max)||100,.01,2000,.01)}</label><label>Percent${number('percent',Number(saved.percent)||75,1,100,.5)}</label></div>
-    <label>Trial weeks · 0 for ongoing${number('weeks',0,0,52)}</label>
+    ${smartFields(e,saved)}<label>Trial weeks · 0 for ongoing${number('weeks',0,0,52)}</label>
     <p class="hint">A trial returns to your prior method automatically. For assistance, enter the machine counterweight. Body mass uses weigh-ins saved at the time of the lift and today. Always review a new method before accepting.</p>${submit('Save progression')}`,data=>{
       const mode=data.get('mode'),weeks=+data.get('weeks');
       if(weeks&&mode==='assisted')return $('#error').textContent='Use ongoing for assistance to keep counterweights separate.';
       const prior=loadRule(e,w);
-      const choice={mode,start:w,weeks,max:+data.get('max'),percent:+data.get('percent'),previous:{mode:prior.mode,max:prior.max,percent:prior.percent}};
+      const choice={mode,start:w,weeks,bank:+data.get('bank'),protect:data.has('protect'),max:+data.get('max'),percent:+data.get('percent'),previous:{mode:prior.mode,max:prior.max,percent:prior.percent,bank:prior.bank,protect:prior.protect}};
+      (prefs.gymSpecific??={})[e.id]=data.has('isolate');(prefs.learnLift??={})[e.id]=data.has('learnLift');
       (prefs.training??={})[e.id]=choice;
-      if(state.links?.[e.id])for(const [id,group] of Object.entries(state.links))if(group===state.links[e.id])prefs.training[id]=choice;
+      if(state.links?.[e.id])for(const [id,group] of Object.entries(state.links))if(group===state.links[e.id]){prefs.training[id]=choice;prefs.gymSpecific[id]=data.has('isolate');prefs.learnLift[id]=data.has('learnLift');}
       storePrefs();dialog.close();render();
     });
-  const select=$('#dialog [name=mode]');select.onchange=()=>$('#max-fields').hidden=select.value!=='percent';select.onchange();
+  const select=$('#dialog [name=mode]');select.onchange=()=>{$('#max-fields').hidden=select.value!=='percent';$('#bank-field').hidden=select.value!=='bank';};select.onchange();
 }
 function trainingPreferences(){
-  modal('Gym controls',`${[['focusMode','Focus mode'],['swipe','Swipe between pending exercises'],['smartRest','Extra 30 seconds after missed reps'],['fatigue','Suggest a change when reps fall'],['voice','Speak the last 3 seconds of rest'],['pounds','Log workouts in pounds']].map(([k,n])=>'<label class="checkbox"><input type="checkbox" name="'+k+'" '+(prefs[k]?'checked':'')+'>'+n+'</label>').join('')}
+  modal('Gym controls',`${[...quickSettings,['focusMode','Focus mode'],['swipe','Swipe between pending exercises'],['smartRest','Extra 30 seconds after missed reps'],['fatigue','Suggest a change when reps fall'],['voice','Speak the last 3 seconds of rest'],['pounds','Log workouts in pounds']].map(([k,n])=>'<label class="checkbox"><input type="checkbox" name="'+k+'" '+(prefs[k]?'checked':'')+'>'+n+'</label>').join('')}
     <p class="hint">Spoken countdown needs a local English voice and an active screen. ${localVoice()?'Voice available.':'No local voice detected.'} Loads are stored in kg. Equipment setup, body measurements and reports stay in kg.</p>${submit('Save gym controls')}`,data=>{
-    for(const k of ['focusMode','swipe','smartRest','fatigue','voice','pounds'])prefs[k]=data.has(k);
+    for(const k of [...quickSettings.map(x=>x[0]),'focusMode','swipe','smartRest','fatigue','voice','pounds'])prefs[k]=data.has(k);
     storePrefs();dialog.close();render();
   });
 }

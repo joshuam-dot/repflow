@@ -29,7 +29,7 @@ function priceTrends(){
 const mealTotal=(items,k)=>round(items.reduce((s,x)=>s+(x[k]||0)*x.qty,0));
 function foodTools(){
   const d=foodDay(diaryDate),yesterday=foodDay(shiftDate(diaryDate,-1)),month=diaryDate.slice(0,7);
-  const targets=food.targets[d.mode||food.mode]||{};
+  const targets=dayTargets(diaryDate);
   const length=new Date(+month.slice(0,4),+month.slice(5),0).getDate();
   const logs=Object.entries(food.days).filter(([k,v])=>k.startsWith(month)&&v.items.length);
   const items=logs.flatMap(([k,v])=>v.items);
@@ -64,13 +64,13 @@ function foodTools(){
     $('#per-meal').textContent='Per remaining meal · '+(nutrients.filter(k=>targets[k]).map(k=>round(Math.max(0,remain(k))/n)+' '+k).join(' · ')||'Set targets first');
   };
   $('#dialog [name=budget]').oninput=$('#dialog [name=count]').oninput=update;update();
-  $('[data-action=copy-day]').onclick=()=>{if(d.items.length&&!confirm('Add yesterday’s meals to the current diary?'))return;const dest=foodDay(diaryDate,true);dest.mode??=food.mode;dest.items.push(...structuredClone(yesterday.items));saveDiary();};
+  $('[data-action=copy-day]').onclick=()=>{if(d.items.length&&!confirm('Add yesterday’s meals to the current diary?'))return;const dest=foodDay(diaryDate,true);dest.mode??=food.mode;dest.items.push(...structuredClone(yesterday.items).map(chargeStock));saveDiary();};
   $('[data-action=repeat-day]').onclick=()=>repeatMenu(d.items);
   $('[data-action=batch-yield]').onclick=yieldCalculator;
   dialog.querySelectorAll('[data-action^="use-soon:"]').forEach(b=>b.onclick=()=>editFood(-1,list[+b.dataset.action.split(':')[2]]));
 }
 function mealSuggestions(date,count){
-  const day=foodDay(date),goals=food.targets[day.mode||food.mode]||{};
+  const day=foodDay(date),goals=dayTargets(date);
   const used=[...day.items,...(food.planner?.[date]||[]).filter(x=>!x.logged)];
   const plan=[],stock=food.pantry||[];
   const allowed=food.meals.filter(x=>(x.kcal||x.protein)&&(!food.budget||x.cost!=null)&&!stock.some(s=>s.expiry&&s.expiry<dateKey()&&(s.name===x.name||x.recipe?.some(z=>z.name===s.name))));

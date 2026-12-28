@@ -108,7 +108,7 @@ function mealWeek(offset=0){
   dialog.querySelectorAll('[data-action^="meal-log:"],[data-action^="meal-remove:"]').forEach(b=>b.onclick=()=>{
     const [a,i,j]=b.dataset.action.split(':'),d=dates[i],x=food.planner[d][j];
     if(a==='meal-remove')food.planner[d].splice(j,1);
-    else if(!x.logged){const day=foodDay(d,true);day.mode??=food.mode;day.items.push({...x});x.logged=true;}
+    else if(!x.logged){const day=foodDay(d,true);day.mode??=food.mode;day.items.push(chargeStock({...x}));x.logged=true;}
     saveFood();render();mealWeek(offset);
   });
 }
@@ -123,7 +123,7 @@ function pantry(){
     <label>Expiry date<input type="date" name="expiry"></label>
     <label>Servings purchased (for price history)<input type="number" name="purchased" min=".01" step=".01" max="99999"></label>
     <label>Optional grocery expense on ${diaryDate} (R)<input type="number" name="expense" step=".01" min="0" max="99999"></label>
-    ${submit('Update inventory')}<p class="hint">Quantities are manual. Update after use. Set serving prices when saving meals to rank them by cost per gram of protein.</p>
+    ${submit('Update inventory')}<p class="hint">Configure automatic deductions in Food & stock. Set serving prices when saving meals to rank them by cost per gram of protein.</p>
     ${stock.map((x,i)=>`<div class="line plan-item">${esc(x.name)} · ${x.qty} ${esc(x.expiry||'')}${btn('stock-edit:'+i,'Edit','toolbtn')}</div>`).join('')}
     <h3>Best value per gram of protein</h3>${ranked.slice(0,6).map(x=>'<p>'+esc(x.name)+' · '+money(x.cost/x.protein)+'/g · '+money(x.cost)+' per serving</p>').join('')||'<p>No priced meals yet.</p>'}
     <h3>Available swaps</h3>
@@ -135,7 +135,7 @@ function pantry(){
     ${priceTrends()}<h3>Purchases</h3>${expenses.map((x,i)=>`<div class="line plan-item">${esc(x.name)} · ${x.date} · ${money(x.rand)} ${x.qty?money(x.rand/x.qty)+'/serving':''}${btn('expense-remove:'+i,'×','icon','Remove purchase')}</div>`).join('')}`,data=>{
       const x=list[+data.get('stock')],qty=+data.get('stockQty');
       food.pantry=stock.filter(y=>y.name!==x.name);
-      if(qty)food.pantry.push({name:x.name,qty,expiry:data.get('expiry')});
+      if(qty||food.autoStock)food.pantry.push({name:x.name,qty,batch:Date.now(),expiry:data.get('expiry')});
       if(+data.get('expense'))expenses.push({name:x.name,qty:+data.get('purchased'),rand:+data.get('expense'),date:diaryDate});
       saveFood();pantry();
     });

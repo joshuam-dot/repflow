@@ -4,6 +4,7 @@ function programTools(){
 }
 function toolsHub(){
   const sections=[
+    ['Today',[['today-panel','calendar-days','Daily briefing'],['health-import','activity','Samsung Health'],['workout-menu','dumbbell','Workout setup'],['home-layout','layers','Home layout'],['patterns','clock-3','Recovery patterns'],['performance','trending-up','Performance'],['stockroom','book-open','Food & stock'],['migration','history','Phone transfer']]],
     ['Training',[['training-prefs','timer','Gym controls'],['routines','layers','Custom programs'],['future','calendar-days','Calendar & breaks'],['load-tool','weight','Adjustable weights'],['busy','repeat-2','Equipment in use'],['library','book-open','Exercise library']]],
     ['Activity & food',[['cardio','activity','Cardio & steps'],['intervals','timer','Intervals'],['recovery-day','clock-3','Recovery day'],['food-tools','book-open','Meal planning']]],
     ['Your progress',[['growth','target','Muscle dashboard'],['journey','trophy','My journey'],['history-search','history','Search & notebook'],['check-data','circle-check','Data checks']]]];
@@ -69,7 +70,7 @@ function checkData(){
   let report='Workout data passed format and duplicate checks.';
   try{validate(state);validate(JSON.parse(localStorage.getItem(key)||JSON.stringify(state)));if(!storageOK)throw Error();}
   catch{report='Check storage or backup format before making further changes.';}
-  modal('Data checks',`<p class="tip">${report}</p>${backupHealth()}
+  modal('Data checks',`<p class="tip">${report}</p>${backupHealth()}${btn('daily-copies',dailyProblem?'Daily copies · check storage':'Daily copies','secondary wide')}${btn('verify-json','Verify workout file','secondary wide')}
     ${btn('backup','Export workouts','secondary wide')}${btn('transfer','Encrypted transfer','secondary wide')}
     <p>Last export requested · ${esc(prefs.lastExport||'No date saved')}</p>
     <label>Remind me every (days) · 0 disables${number('days',Number(prefs.exportDays??30),0,365)}</label>${submit('Save reminder')}

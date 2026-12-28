@@ -53,6 +53,7 @@ function nextExercise() {
   const open=pendingOrder();
   const first=open[0];
   if(first==null) return -1;
+  const c=circuitNext(first);if(c>=0)return c;
   const j=partnerIndex(list[first]);
   if(open.includes(j) && !prefs.later?.[clockId()]?.includes(list[j].id) && draftSets(state,list[first],week()).length>draftSets(state,list[j],week()).length) return j;
   return first;
@@ -73,16 +74,17 @@ function liveTop(e,index) {
 function train(index) {
   const e=session()[index];
   if(!e || records(state,e.id,week()).current) return recap();
-  const {previous}=records(state,e.id,week());
+  const previous=profileResult(e,records(state,e.id,week()).previous,week());
   if(prefs.later?.[clockId()]?.includes(e.id)) {prefs.later[clockId()]=prefs.later[clockId()].filter(id=>id!==e.id);storePrefs();}
   const prescription=targetFor(e,previous);
   const saved=draftSets(state,e,week());
   const n=saved.length;
-  const target=prescription?.parts?.[n]??prescription;
+  const adjusted=prefs.liveAdjust&&n>0&&prefs.strongSets?.[detailId(e)]?.[n];
+  const target=adjusted||prescription?.parts?.[n]||prescription;
   const final=n+1===e.sets;
-  const kg=(prescription?.parts||state.pendingMethods?.[detailId(e)]?.at(-1)?.kind==='skip'?null:saved.at(-1)?.[0]) ?? (target?.manual?null:target?.kg) ?? '';
+  const kg=(adjusted||prescription?.parts||state.pendingMethods?.[detailId(e)]?.at(-1)?.kind==='skip'?null:saved.at(-1)?.[0]) ?? (target?.manual?null:target?.kg) ?? '';
   const reps=prefs.returnMode?.[clockId()]&&saved.length?(saved.at(-1)[1]||e.low):target?.reps ?? (saved.at(-1)?.[1] || e.low);
-  modal(e.name,`${liveTop(e,index)}${liveProgress(e,index,saved,target)}
+  modal(e.name,`${liveTop(e,index)}${liveProgress(e,index,saved,target)}${restPreview(e,index,n,saved,target)}
     ${exerciseTools(e,true)}${exerciseHint(e)}
     ${milestoneLabel(e)}
     <div class="setheading"><h3>Set ${n+1} of ${e.sets}</h3><div class="set-dots" aria-hidden="true">${Array.from({length:e.sets},(_,j)=>'<i class="'+(j<n?'finished':j===n?'active':'')+'"></i>').join('')}</div></div>
@@ -104,17 +106,20 @@ function train(index) {
     const effort=data.get('method')==='sides'?Math.min(+data.get('lr'),+data.get('rr')):+data.get('reps');
     const finished=storeLiveSet(e,data);if(finished==null)return;
     forgetForm();
-    if(finished) {recordRir(e,data);afterLift(e,false);}
+    if(finished) {if(prefs.strongSets)delete prefs.strongSets[detailId(e)];recordRir(e,data);afterLift(e,false);}
     persistTraining();render();
-    const j=partnerIndex(e);
+    const circuit=circuitNext(index);
+    const j=circuit>=0?circuit:partnerIndex(e);
     const partnerOpen=j>=0 && !prefs.later?.[clockId()]?.includes(session()[j].id) && !records(state,session()[j].id,week()).current;
     if(partnerOpen && draftSets(state,session()[j],week()).length<n+1) skipRest();
     else if(!finished || nextExercise()>=0) trackRest(e,prefs.smartRest&&data.get('method')!=='skip'&&(effort<(target?.reps??e.low)||data.get('method')==='fail')?30:0); else skipRest();
+    if(finished)celebrateSet(e);
     if(partnerOpen) return train(j);
+    if(finished&&prefs.instantNext&&nextExercise()>=0)return train(nextExercise());
     if(finished) liftComplete(index);
     else train(index);
   });
-  bindMethods();rememberForm('set-'+(prefs.pounds?'lb-':'')+detailId(e)+'-'+n);bindLive(e,index,saved);
+  bindMethods();rememberForm('set-'+(prefs.pounds?'lb-':'')+detailId(e)+'-'+n);bindLive(e,index,saved);watchLive(e,index);
   dialog.classList.toggle('one-hand',!!prefs.oneHand);
   dialog.classList.toggle('immersive',!!prefs.full);
   $('#auto-rest').onchange=event=>setLiftRest(e,event.target.value);
@@ -146,7 +151,7 @@ function liftComplete(index) {
     <h3>How did it feel?</h3>${ratingRow(e,index,true)}
     <p class="tip">Week ${week()+1} · ${targetText(e,target)}</p>
     ${next<0?btn('recap','Workout summary','primary wide'):btn('train:'+next,'Next · '+esc(exercises[next].name),'primary wide')}
-    ${btn('log:'+index,'Edit saved lift','secondary wide')}`);
+    ${e.sets<10?btn('extra-set:'+index,'Add extra set','secondary wide'):''}${btn('log:'+index,'Edit saved lift','secondary wide')}`);
   tick();
 }
 function recap() {
@@ -154,8 +159,8 @@ function recap() {
   const rows=list.map(e=>records(state,e.id,week()).current).filter(Boolean);
   const {sets,reps}=trainingStats(rows);
   modal('Workout summary',`<p>Week ${week()} · ${nameOfDay(day())}</p>
-    ${clockButton()}${rows.length?btn("share-card",icon("arrow-up-right",16)+"Workout card","secondary wide"):""}
-    ${list.filter(e=>liftMilestones(state.history,e.id,week()).record).map(e=>'<div class="award">'+icon('trophy')+'Personal best · '+esc(e.name)+'</div>').join('')}
+    ${splitReport()}${btn('date-session','Workout date','textbutton wide')}${clockButton()}${rows.length?btn("share-card",icon("arrow-up-right",16)+"Workout card","secondary wide"):""}
+    ${list.filter(e=>liftMilestones(state.history.filter(r=>sameMachine(e,r)),e.id,week()).record).map(e=>'<div class="award">'+icon('trophy')+'Personal best · '+esc(e.name)+'</div>').join('')}
     <div class="recap">${[[rows.length,'Lifts'],[sets,'Sets'],[reps,'Reps']].map(([n,label])=>`<div><strong>${n}</strong>${label}</div>`).join('')}</div>
     ${rows.map(r=>`<div class="target summary-line"><span>${esc(r.name)}</span><strong>${summary(r)}</strong></div>`).join('')}
     ${nextExercise()<0 && rows.length<list.length && !state.short?.[clockId()]?btn('short-finish','Finish short workout','primary wide'):rows.length===list.length || state.short?.[clockId()]?btn('advance','Next workout','primary wide'):btn('train','Resume','primary wide')}

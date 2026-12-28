@@ -129,7 +129,8 @@ function priorityPlan() {
   for(const i of order) {
     if(selected.includes(i)) continue;
     const partner=partnerIndex(list[i]);
-    const block=partner<0?[i]:[i,partner];
+    const group=rotateGroup(i);
+    const block=group.includes(i)?group:partner<0?[i]:[i,partner];
     const cost=block.reduce((sum,j)=>sum+1+list[j].sets*(.75+(restSeconds(list[j])/60)),0);
     if(!selected.length || rank(i)<0 || cost<=left) {selected.push(...block);left-=cost;}
   }

@@ -145,7 +145,7 @@ function insightsPage() {
   const report=weeklyData(viewedWeek);
   return `<div class="sectiontitle"><h1>Insights</h1>${switches()}</div>
     <div class="analysis-links">${btn("weekly-coach",icon("zap",16)+"Weekly review","toolbtn")}${btn("muscle:0",icon("activity",16)+"Training analysis","toolbtn")}${btn("year",icon("calendar-days",16)+"Year view","toolbtn")}${btn("transformation",icon("chart-no-axes-combined",16)+"Transformation","toolbtn")}</div>
-    <div class="analysis-links">${btn("growth","Muscle dashboard","toolbtn")}${btn("journey","My journey","toolbtn")}${btn("history-search","Search & notebook","toolbtn")}</div>${analysisLinks()}<div class="insight-grid"><div>${reportPanel(viewedWeek,report)}${goalPanel()}${comparePanel()}</div>
+    <div class="analysis-links">${btn("performance","Performance report","toolbtn")}${btn("patterns","Recovery patterns","toolbtn")}${btn("growth","Muscle dashboard","toolbtn")}${btn("journey","My journey","toolbtn")}${btn("history-search","Search & notebook","toolbtn")}</div>${analysisLinks()}<div class="insight-grid"><div>${reportPanel(viewedWeek,report)}${goalPanel()}${comparePanel()}</div>
     <div>${volumePanel(report.volume)}${musclePanel()}</div>
     <div><section class="panel journal"><h2>Body journal</h2><p>Measurements and progress photos stay on this device.</p>${btn('journal',icon('book-open',16)+'Open journal','secondary wide')}</section>${heatPanel()}</div></div>`;
 }
