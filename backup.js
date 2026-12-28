@@ -3,7 +3,8 @@
 (() => {
   const api = 'https://api.github.com/repos/joshuam-dot/repflow-backups';
   const file = '/contents/workouts.json';
-  const setup = 'https://github.com/settings/personal-access-tokens/new?name=Repflow+phone&target_name=joshuam-dot&expires_in=365&contents=write';
+  // GitHub defaults to the signed-in account. A forced owner can block the form entirely.
+  const setup = 'https://github.com/settings/personal-access-tokens/new?name=Repflow+phone&expires_in=365&contents=write';
   const encoder = new TextEncoder(), decoder = new TextDecoder();
   let db, link, timer, busy=false, problem='', conflict=false, retry=5000, queued=false, checkRemote=false;
   const date = time => new Date(time).toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -51,7 +52,9 @@
     });
     if(response.status===404 && path===file && !body) return null;
     if(response.status===409 || response.status===422) throw failure('The cloud copy changed. Review it before continuing.');
-    if([401,403,404].includes(response.status)) throw failure('Check GitHub access. Reconnect with a valid token for the private backup repository.');
+    if(response.status===404) throw failure('No access to repflow-backups. In Chrome, sign in as joshuam-dot and select only repflow-backups when creating the token.');
+    if(response.status===401) throw failure('GitHub rejected the token. Reconnect with a new token from joshuam-dot.');
+    if(response.status===403) throw failure('GitHub denied access. Check that repflow-backups has Contents permission set to Read and write.');
     if(!response.ok) throw Error('Network');
     return response.json();
   }
@@ -146,11 +149,13 @@
   }
   function connect() {
     modal('Set up cloud backup',`
-      <p>Save both plans, lifts and accessories to your private GitHub repository. The backup is readable by anyone you grant access to that repository.</p>
+      <p>Sign in to GitHub in Chrome as <strong>joshuam-dot</strong>. Your private backup includes both plans, lifts and accessories.</p>
+      <a class="token-link" href="https://github.com/joshuam-dot/repflow-backups" target="_blank" rel="noopener noreferrer">Check access to repflow-backups</a>
+      <p class="hint">If you see 404, check your GitHub account in Chrome. Switch to joshuam-dot before continuing.</p>
       <ol class="cloud-steps">
-        <li>Open GitHub below. Under <strong>Repository access</strong>, choose <strong>Only select repositories</strong> and select only <strong>repflow-backups</strong>.</li>
-        <li>Check <strong>Contents · Read and write</strong> and the required metadata permission. Generate and copy the token.</li>
-        <li>Return here and paste it below. Keep it private. Never send it in chat.</li>
+        <li>Tap <strong>Create GitHub token</strong>. Check that <strong>Resource owner</strong> is <strong>joshuam-dot</strong>.</li>
+        <li>Choose <strong>Only select repositories</strong> and select only <strong>repflow-backups</strong>.</li>
+        <li>Allow <strong>Contents · Read and write</strong> and required metadata only. Generate the token and paste it here. Never send it in chat.</li>
       </ol>
       <a class="token-link" href="${setup}" target="_blank" rel="noopener noreferrer">Create GitHub token</a>
       <label>Fine-grained token<input id="cloud-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required placeholder="github_pat_…"></label>
