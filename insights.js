@@ -84,7 +84,7 @@ function goalPanel() {
       const name=rows[0]?.name||session(+id[2]).find(e=>e.id===id)?.name||state.accessories.find(e=>e.id===id)?.name||[plans[split()][+id[2]][+id[4]].name,...plans[split()][+id[2]][+id[4]].alternatives][+id[6]]||'Exercise';
       const best=trainingStats(rows).best?.kg||0;
       return `<div class="goal-row"><div class="row"><b>${esc(name)} · D${+id[2]+1}</b>${btn('goal:'+goals.findIndex(g=>g[0]===id),icon('pencil',16),'icon','Edit goal')}</div>
-        <progress max="${target}" value="${Math.min(best,target)}"></progress><p>${best>=target?'Reached · ':''}${best} / ${target} kg</p></div>`;
+        <progress max="${target}" value="${Math.min(best,target)}"></progress><p>${best>=target?'Reached · ':''}${best} / ${target} kg</p><p class="hint">${esc(goalForecast(id,target))}</p></div>`;
     }).join('')||'<p>Set a milestone for your heaviest successful set.</p>'}</section>`;
 }
 function goalEditor(i) {
@@ -140,7 +140,7 @@ function insightsPage() {
   viewedWeek=viewedWeek||latestWeek()||week();
   const report=weeklyData(viewedWeek);
   return `<div class="sectiontitle"><h1>Insights</h1>${switches()}</div>
-    <div class="insight-grid"><div>${reportPanel(viewedWeek,report)}${goalPanel()}${comparePanel()}</div>
+    ${analysisLinks()}<div class="insight-grid"><div>${reportPanel(viewedWeek,report)}${goalPanel()}${comparePanel()}</div>
     <div>${volumePanel(report.volume)}${musclePanel()}</div>
     <div><section class="panel journal"><h2>Body journal</h2><p>Measurements and progress photos stay on this device.</p>${btn('journal',icon('book-open',16)+'Open journal','secondary wide')}</section>${heatPanel()}</div></div>`;
 }

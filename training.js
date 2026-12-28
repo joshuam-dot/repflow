@@ -50,11 +50,11 @@ function updateRest(time) {
 }
 function nextExercise() {
   const list=session();
-  const open=priorityPlan().filter(i=>!records(state,list[i].id,week()).current);
-  const first=open.find(i=>draftSets(state,list[i],week()).length)??open[0];
+  const open=pendingOrder();
+  const first=open[0];
   if(first==null) return -1;
   const j=partnerIndex(list[first]);
-  if(open.includes(j) && draftSets(state,list[first],week()).length>draftSets(state,list[j],week()).length) return j;
+  if(open.includes(j) && !prefs.later?.[clockId()]?.includes(list[j].id) && draftSets(state,list[first],week()).length>draftSets(state,list[j],week()).length) return j;
   return first;
 }
 function stepInput(name,title,value,max,step) {
@@ -66,7 +66,7 @@ function stepInput(name,title,value,max,step) {
 }
 function liveTop(e,index) {
   return `<div class="live-top">${thumb(e.muscle)}<div>
-    <div class="kicker">${nameOfDay(day())} · ${index+1} of ${session().length}</div>
+    <div class="kicker">${nameOfDay(day())} · ${queueIndices().indexOf(index)+1} of ${session().length}</div>
     <p>${countText(e)}</p></div></div>
     ${!storageOK?'<p class="warning">Temporary log only. Export your lifts before closing.</p>':''}${restStrip()}`;
 }
@@ -74,48 +74,45 @@ function train(index) {
   const e=session()[index];
   if(!e || records(state,e.id,week()).current) return recap();
   const {previous}=records(state,e.id,week());
+  if(prefs.later?.[clockId()]?.includes(e.id)) {prefs.later[clockId()]=prefs.later[clockId()].filter(id=>id!==e.id);storePrefs();}
   const target=targetFor(e,previous);
   const saved=draftSets(state,e,week());
   const n=saved.length;
   const final=n+1===e.sets;
   const kg=saved.at(-1)?.[0] ?? (target?.manual?null:target?.kg) ?? '';
-  const reps=target?.reps ?? (saved.at(-1)?.[1] || e.low);
+  const reps=prefs.returnMode?.[clockId()]&&saved.length?(saved.at(-1)[1]||e.low):target?.reps ?? (saved.at(-1)?.[1] || e.low);
   modal(e.name,`${liveTop(e,index)}
     ${exerciseTools(e,true)}${exerciseHint(e)}
     ${milestoneLabel(e)}
     <div class="setheading"><h3>Set ${n+1} of ${e.sets}</h3><div class="set-dots" aria-hidden="true">${Array.from({length:e.sets},(_,j)=>'<i class="'+(j<n?'finished':j===n?'active':'')+'"></i>').join('')}</div></div>
     ${target?`<p class="live-target">Target · ${weightText(target.kg)} × ${target.reps} reps${target.manual?" · check equipment":""}</p>`:''}
     <div class="live-inputs">${stepInput('kg','Weight (kg)',kg,2000,gearFor(e)?.step||e.step)}${stepInput('reps',e.name==='Dumbbell Lunges'?'Reps per leg':'Reps',reps,999,1)}</div>
+    ${quickReps('live')}
     <p class="hint">Use 0 reps for a missed set. Enter added kg for bodyweight lifts, or kg per hand for dumbbells.</p>
+    ${final?rirControl():''}
     ${final?'<label class="checkbox"><input type="checkbox" name="hold"> Repeat instead of increasing next week</label>':''}
-    ${submit(icon('check',19)+(final?'Save final set':'Save set '+(n+1)))}
-    <div class="restprefs"><label for="auto-rest">Rest after each set</label>
-      <select id="auto-rest"><option value="0">Off</option>${restOptions.map(t=>`<option value="${t}" ${automaticRest&&duration===t?'selected':''}>${t} sec</option>`).join('')}</select>
-    </div>
+    <div class="live-save">${submit(icon('check',19)+(final?'Save final set':'Save set '+(n+1)))}
+      ${pendingOrder().some(j=>j!==index)?btn('postpone:'+index,icon('skip-forward',16)+'Do later','secondary wide','Move to end · unsaved input will be cleared'):''}</div>
+    ${restSelect(e)}
+    ${pendingOrder().some(j=>j!==index)?'<p class="hint later-hint">Do later keeps saved sets and clears unsaved input.</p>':''}
     ${n?`<div class="saved-sets"><div class="row"><h3>Saved sets</h3>${btn('undo-set','Undo last','textbutton')}</div>
     ${saved.map(([w,r],j)=>`<div class="row"><span>Set ${j+1}</span><strong>${weightText(w)} × ${r} reps</strong></div>`).join('')}
     </div>`:''}
     ${previous?`<p class="hint">Last time · ${summary(previous)}</p>`:''}
   `,data=>{
     const finished=trackSet(state,e,day(),week(),+data.get('kg'),+data.get('reps'),data.has('hold'));
-    if(finished) afterLift(e,false);
+    if(finished) {recordRir(e,data);afterLift(e,false);}
     persistTraining();render();
     const j=partnerIndex(e);
-    const partnerOpen=j>=0 && !records(state,session()[j].id,week()).current;
+    const partnerOpen=j>=0 && !prefs.later?.[clockId()]?.includes(session()[j].id) && !records(state,session()[j].id,week()).current;
     if(partnerOpen && draftSets(state,session()[j],week()).length<n+1) skipRest();
-    else if(!finished || nextExercise()>=0) startRest(); else skipRest();
+    else if(!finished || nextExercise()>=0) trackRest(e); else skipRest();
     if(partnerOpen) return train(j);
     if(finished) liftComplete(index);
     else train(index);
   });
-  $('#auto-rest').onchange=event=>{
-    const seconds=+event.target.value;
-    automaticRest=!!seconds;
-    if(seconds) duration=seconds;
-    else skipRest();
-    if(!timerUsed) remaining=duration;
-    rememberTimer();
-  };
+  dialog.classList.toggle('one-hand',!!prefs.oneHand);
+  $('#auto-rest').onchange=event=>setLiftRest(e,event.target.value);
   for(const button of dialog.querySelectorAll('.stepper button')) {
     button.onclick=()=>{
       const input=button.parentElement.querySelector('input');
@@ -130,13 +127,14 @@ function train(index) {
     skipRest();persistTraining();render();train(index);
   };
   tick();
+  if(prefs.oneHand) dialog.scrollTop=dialog.scrollHeight;
 }
 function liftComplete(index) {
   const exercises=session();
   const e=exercises[index];
   const result=records(state,e.id,week()).current;
   const next=nextExercise();
-  const target=targetFor(e,result);
+  const target=targetFor(e,result,week()+1);
   modal('Lift saved',`${liveTop(e,index)}
     ${milestoneLabel(e,true)}
     <h3 class="spaced">${esc(e.name)}</h3><p>${summary(result)}</p>
@@ -151,7 +149,7 @@ function recap() {
   const rows=list.map(e=>records(state,e.id,week()).current).filter(Boolean);
   const {sets,reps}=trainingStats(rows);
   modal('Workout summary',`<p>Week ${week()} · ${nameOfDay(day())}</p>
-    ${clockButton()}
+    ${clockButton()}${rows.length?btn("share-card",icon("arrow-up-right",16)+"Workout card","secondary wide"):""}
     ${list.filter(e=>liftMilestones(state.history,e.id,week()).record).map(e=>'<div class="award">'+icon('trophy')+'Personal best · '+esc(e.name)+'</div>').join('')}
     <div class="recap">${[[rows.length,'Lifts'],[sets,'Sets'],[reps,'Reps']].map(([n,label])=>`<div><strong>${n}</strong>${label}</div>`).join('')}</div>
     ${rows.map(r=>`<div class="target summary-line"><span>${esc(r.name)}</span><strong>${summary(r)}</strong></div>`).join('')}

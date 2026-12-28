@@ -59,7 +59,10 @@ async function checkReminder(force=false) {
   if(checkingReminder||(!force&&Date.now()-lastCheck<15000)) return;
   lastCheck=Date.now();
   const now=new Date(),today=dateKey(now);
-  if(lastDay && lastDay!==today && !dialog.open && page==='workout') render();
+  if(lastDay && lastDay!==today && !dialog.open) {
+    if(page==='nutrition'&&diaryDate===lastDay)diaryDate=today;
+    if(['workout','nutrition','insights'].includes(page)) render();
+  }
   lastDay=today;
   const plan=prefs.dates[split()];
   if(!plan?.notify || !notificationCapable() || Notification.permission!=='granted' || isRunning()) return;
@@ -126,7 +129,7 @@ function priorityPlan() {
     if(selected.includes(i)) continue;
     const partner=partnerIndex(list[i]);
     const block=partner<0?[i]:[i,partner];
-    const cost=block.reduce((sum,j)=>sum+1+list[j].sets*(.75+(automaticRest?duration/60:1)),0);
+    const cost=block.reduce((sum,j)=>sum+1+list[j].sets*(.75+(restSeconds(list[j])/60)),0);
     if(!selected.length || rank(i)<0 || cost<=left) {selected.push(...block);left-=cost;}
   }
   return selected;

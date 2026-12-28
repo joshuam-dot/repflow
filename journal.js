@@ -41,6 +41,7 @@ async function journalAction(action) {
     modal('Body journal',`${journalWarning}
       ${btn('measure',icon('plus')+'Log measurements','primary wide')}
       ${btn('gallery',icon('book-open')+'Progress photos','secondary wide')}
+      ${btn('body-trends','Measurement trends','secondary wide')}
       ${entries.map(({date,values},j)=>`<div class="journal-entry"><div class="row"><h3>${esc(date)}</h3>${btn('edit-measure:'+j,icon('pencil',16),'icon','Edit measurements')}</div>
         ${values.map((v,i)=>v?`<div class="row"><span>${measureNames[i]}</span><strong>${esc(v)}</strong></div>`:'').join('')}</div>`).join('')}`);
     entries.forEach((entry,j)=>$('[data-action="edit-measure:'+j+'"]').onclick=()=>measurement(entry));
@@ -73,7 +74,7 @@ async function gallery() {
   modal('Progress photos',`${journalWarning}
     <label>Photo date<input type="date" name="date" required value="${dateKey()}" max="${dateKey()}"></label>
     <label>Choose a photo<input type="file" name="photo" required accept="image/jpeg,image/png,image/webp"></label>
-    ${submit('Save to this device')}
+    ${submit('Save to this device')}${keys.length>=2?btn('compare-photos','Compare side by side','secondary wide'):''}
     <div class="gallery">${keys.map((key,i)=>`<div><img loading="lazy" alt="Progress photo ${i+1}"><div class="row"><span></span>${btn('remove-photo:'+i,icon('trash-2',16),'icon','Delete photo')}</div></div>`).join('')}</div>`,async data=>{
       const file=data.get('photo');
       if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>25000000) return $('#error').textContent='Choose a JPG, PNG or WebP under 25 MB.';

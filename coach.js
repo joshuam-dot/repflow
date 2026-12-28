@@ -23,7 +23,7 @@ function rateLift(e,i,j) {
   persistTraining();render();
   if(dialog.open) liftComplete(i);
   else {
-    const t=targetFor(e,r);
+    const t=targetFor(e,r,week()+1);
     toast('Next · '+weightText(t.kg)+' × '+t.reps+' · '+t.why);
   }
 }
@@ -34,7 +34,7 @@ function gearWeight(gear,kg) {
   const {min,max,step}=gear;
   return round(min+Math.max(0,Math.floor((Math.min(kg,max)-min+.000001)/step))*step);
 }
-function targetFor(ex,r) {
+function targetFor(ex,r,w=week()) {
   const gear=gearFor(ex);
   const e=gear?{...ex,step:gear.step}:ex;
   const t=recommendation(e,r);
@@ -45,6 +45,11 @@ function targetFor(ex,r) {
     if(r.rating==='Difficult') Object.assign(t,{kg,reps:Math.min(e.high,reps),why:'Difficult • repeat this effort'});
     if(r.rating==='Failed') Object.assign(t,{kg:round(Math.max(0,kg-e.step)),reps:e.low,why:'Failed • ease back one step'});
     if(r.rating==='Easy' && reps<e.high) Object.assign(t,{reps:Math.min(e.high,reps+2),why:'Easy • build up to two reps'});
+  }
+  if(w===week() && prefs.returnMode?.[clockId()] && kg>0 && !draftSets(state,ex,week()).length) {
+    const load=round(Math.floor((kg*.9+.000001)/e.step)*e.step);
+    if(load>0) Object.assign(t,{kg:Math.min(load,t.kg),reps:e.low,why:'Return mode • lighter starting load'});
+    else Object.assign(t,{manual:true,why:'Return mode • check available load'});
   }
   if(t.kg>2000) Object.assign(t,{kg,reps:Math.min(reps,e.high),why:'Log limit • repeat this effort'});
   if(gear && (t.kg>0 || (kg>0 && gear.min>0))) {
@@ -161,6 +166,9 @@ function coaching() {
     ${check('adaptive','Adapt targets to difficulty')}
     <p class="hint">Easy adds up to two reps within the range. Perfect follows the guide. Difficult repeats the effort. Failed steps down. Actual misses, mixed loads and manual repeats keep their usual rules. Ratings are optional.</p>
     <h3>During workouts</h3>
+    ${check('oneHand','One-handed workout mode')}
+    ${check('autoSmart','Smart rest by default')}
+    <p class="hint">Smart rest uses rep range and your last difficulty or reps in reserve. Choose a rest time while logging to override it for that exercise.</p>
     ${check('awake','Keep screen on while tracking time',!!navigator.wakeLock)}
     ${check('sound','Rest completion chime',!!window.AudioContext)}
     ${check('buzz','Vibrate at end of rest',!!navigator.vibrate)}
@@ -170,7 +178,7 @@ function coaching() {
     <label>Or create a gym<input name="newgym" maxlength="40" placeholder="Gym name"></label>
     <p class="hint">Select a gym, then set the minimum, step and maximum in each exercise menu. Settings stay on this device.</p>
     ${submit('Save preferences')}`,data=>{
-      for(const key of ['awake','sound','buzz','adaptive']) prefs[key]=data.has(key);
+      for(const key of ['awake','sound','buzz','adaptive','oneHand','autoSmart']) prefs[key]=data.has(key);
       if(prefs.sound) enableSound();
       const name=data.get('newgym').trim();
       prefs.gym=data.get('gym');

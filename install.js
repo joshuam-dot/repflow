@@ -48,6 +48,13 @@
       ${btn('close','Got it','primary wide')}</div>`);
   });
   function ready() {
+    if(registration?.waiting&&!document.getElementById('waiting-update')) {
+      const notice=document.createElement('aside');
+      notice.id='waiting-update';notice.className='wrap line';
+      notice.innerHTML='<span>Update ready · close all Repflow windows, then reopen.</span>'+btn('hide-update',icon('x',16),'icon','Dismiss update');
+      notice.querySelector('button').onclick=()=>notice.hidden=true;
+      main.before(notice);
+    }
     status = registration?.waiting ? 'Ready offline · Close all Repflow windows to update' : 'Ready offline';
     refresh();
   }

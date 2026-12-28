@@ -70,7 +70,13 @@
     if(queued) return navigator.onLine?'Changes queued':'Offline · Changes queued';
     return link.time?'Last backup · '+date(link.time):link.sha?'Cloud copy verified':'Connected · Waiting for first backup';
   }
+  function health() {
+    if(!link?.time)return status();
+    if(problem||busy||queued)return status()+' · Last success '+date(link.time);
+    return 'Last success · '+date(link.time)+(Date.now()-link.time>7*86400000?' · over a week ago':'');
+  }
   function paint() {
+    document.querySelectorAll('[data-health]').forEach(el=>{el.textContent=health();});
     document.querySelectorAll('[data-cloud-status]').forEach(el=>{el.textContent=status();});
     const button=document.getElementById('cloud-state');
     if(button) {
@@ -149,7 +155,7 @@
   }
   function connect() {
     modal('Set up cloud backup',`
-      <p>Sign in to GitHub in Chrome as <strong>joshuam-dot</strong>. Your private backup includes both plans, lifts, ratings, goals, supersets and accessories. Photos, measurements and exercise notes stay on your device.</p>
+      <p>Sign in to GitHub in Chrome as <strong>joshuam-dot</strong>. Your private backup includes both plans, lifts, ratings, goals, supersets and accessories. Photos, nutrition, check-ins, measurements and exercise notes stay on your device.</p>
       <a class="token-link" href="https://github.com/joshuam-dot/repflow-backups" target="_blank" rel="noopener noreferrer">Check access to repflow-backups</a>
       <p class="hint">If you see 404, check your GitHub account in Chrome. Switch to joshuam-dot before continuing.</p>
       <ol class="cloud-steps">
@@ -210,6 +216,7 @@
     const restore=$('[data-action="cloud-restore"]');
     if(restore) restore.onclick=()=>modal('Replace local workouts?',`<p>Load ${data.history.length} lifts and both plans from this backup? ${revision?'The selected version will also become your latest cloud copy.':''}</p>${submit('Confirm restore')}`,()=>{
       operation(async()=>{
+        archiveWorkouts(localStorage.getItem(key),JSON.stringify(data));
         localStorage.setItem(key,JSON.stringify(data));
         stopClock(); state=data; storageOK=true; filter=''; render();
         await enable(next);
@@ -276,7 +283,7 @@
         link=null; conflict=queued=false; problem=''; dialog.close(); toast('Disconnected');
       }));
   });
-  window.repflowCloud={changed,panel};
+  window.repflowCloud={changed,panel,health};
   const indicator=document.createElement('button');
   indicator.id='cloud-state';
   indicator.dataset.action='cloud';
