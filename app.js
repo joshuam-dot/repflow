@@ -24,10 +24,11 @@ const nameOfDay = d => titles[d % 3] + (split() === 6 ? d < 3 ? ' A' : ' B' : ''
 const range = e => e.low === e.high ? e.low : e.low + '–' + e.high;
 const countText = e => `${e.sets} ${e.sets === 1 ? 'set' : 'sets'} <span>×</span> ${range(e)} reps${e.name === 'Dumbbell Lunges' ? ' each leg' : ''}`;
 const thumb = muscle => `<div role="img" aria-label="${muscles[muscle]}" class="thumb" style="background-position:${muscle % 3 * 50}% ${Math.floor(muscle / 3) * 50}%"></div>`;
-const weightText = kg => kg === 0 ? 'Bodyweight' : kg + ' kg';
+const weightText = kg => kg === 0 ? 'Bodyweight' : displayLoad(kg) + ' '+unit();
 function summary(r) {
+  if(r.loadMode)return 'Assistance · '+r.weights.map((kg,i)=>displayLoad(kg)+' × '+r.reps[i]).join(' / ')+' '+unit();
   if(r.methods)return extendedSummary(r);
-  if (new Set(r.weights).size > 1) return r.weights.map((kg, i) => kg + ' × ' + r.reps[i]).join(' · ') + ' (kg × reps)';
+  if (new Set(r.weights).size > 1) return r.weights.map((kg, i) => displayLoad(kg) + ' × ' + r.reps[i]).join(' · ') + ' ('+unit()+' × reps)';
   return weightText(r.weights[0]) + ' · ' + (new Set(r.reps).size > 1 ? r.reps.join('/') : r.reps.length + ' × ' + r.reps[0]) + ' reps';
 }
 let undoSnapshot;
@@ -49,6 +50,7 @@ function persistTraining() {
   checkpointClock();
   if (storageOK) {
     try {
+      validate(state);
       const before=localStorage.getItem(key),after=JSON.stringify(state);
       localStorage.setItem(key,after);
       archiveWorkouts(before,after);
@@ -93,7 +95,7 @@ function schedule() {
 function forecast() {
   const items = session(day(), week()+1).map(e => {
     const target = targetFor(e, records(state,e.id,week()+1).previous,week()+1);
-    return target ? `<div class="target"><span>${esc(e.name)}</span><strong>${weightText(target.kg)}<small>${e.sets} × ${target.reps} reps${target.manual?" · check equipment":""}</small></strong></div>` : '';
+    return target ? `<div class="target"><span>${esc(e.name)}</span><strong>${targetText(e,target)}<small>${target.manual?" · check equipment":""}</small></strong></div>` : '';
   }).join('');
   return `<section class="panel forecast ${items?'':'empty'}">
     <div class="row"><h2>${icon('trending-up',21)}Next week</h2>${btn('rules',icon('info',17),'icon','How targets work')}</div>
@@ -115,7 +117,7 @@ function card(e, index) {
   const target = targetFor(e,previous);
   const name = esc(e.name);
   const note=milestoneLabel(e);
-  const details = current ? summary(current) : draft.length ? draft.length+' / '+e.sets+' sets saved' : target ? weightText(target.kg) + ' · ' + e.sets+' × '+target.reps+' reps' : countText(e);
+  const details = current ? summary(current) : draft.length ? draft.length+' / '+e.sets+' sets saved' : target ? targetText(e,target) : countText(e);
   const buttons = current ? btn('log:'+index, icon('check',17)+'Logged', 'logged', 'Edit '+e.name) :
     draft.length ? btn('train:'+index,icon('play',15)+'Resume','log','Resume '+e.name) :
     target?.manual ? btn('log:'+index,'Log actual','log') :
@@ -137,7 +139,7 @@ function dashboard() {
   const started=done||exercises.some(e=>draftSets(state,e,week()).length);
   return `<div class="layout">
     ${schedule()}
-    <div class="work">${reminderStrip()}${dueItems()}
+    <div class="work">${safetyReminder()}${reminderStrip()}${dueItems()}
       <section class="hero ${label.toLowerCase()}">
         <div class="kicker">Week ${week()} <i></i> Day ${day()+1}</div>
         <h1>${label === 'Legs' ? 'Leg' : label} Day</h1>
@@ -146,7 +148,7 @@ function dashboard() {
         ${done===total || state.short?.[clockId()] || nextExercise()<0 ? btn('recap',icon('circle-check',17)+'Summary','start') : btn('train',icon('play',16)+(started?'Resume':'Start workout'),'start')}
       </section>
       ${prefs.cards?.brief===false?"":dailyPanel()}${progressRings()}
-      <div class="session-tools" ${prefs.cards?.tools===false?"hidden":""}>${clockButton()}${btn('plates',icon('weight',16)+'Plates','toolbtn','Plate calculator')}${btn('budget',icon('timer',16)+(prefs.limits[clockId()]?prefs.limits[clockId()]+' min':'Short on time?'),'toolbtn','Time available')}</div>${budgetStrip()}
+      <div class="session-tools" ${prefs.cards?.tools===false?"hidden":""}>${clockButton()}${btn('plates',icon('weight',16)+'Plates','toolbtn','Plate calculator')}${btn('budget',icon('timer',16)+(prefs.limits[clockId()]?prefs.limits[clockId()]+' min':'Short on time?'),'toolbtn','Time available')}</div>${budgetStrip()}${quickList()}
       <div class="row heading"><h2>Exercises${btn('order',icon('repeat-2',16)+'Order','order-btn','Reorder exercises')}</h2><div class="progress"><span><strong>${done}</strong> / ${total} complete</span><progress max="${total}" value="${done}"></progress></div></div>
       ${done && done<total && nextExercise()>=0 && !state.short?.[clockId()] ? btn('unfinished','Next up · '+esc(exercises[nextExercise()].name),'nextup') : ''}
       <div class="lifts">${queueIndices(exercises).map(i=>card(exercises[i],i)).join('')}</div>
@@ -161,7 +163,7 @@ function program() {
   return `<div class="sectiontitle"><h1>Program</h1>${switches()}</div>
   <div class="row intro"><p>Push / Pull / Legs · Week ${week()} · ${split()===3?'Monday, Wednesday and Friday':'Monday through Saturday'}</p>${btn('rules','Progression guide '+icon('info',16),'textbutton')}</div>
   <div class="analysis-links">${btn('blocks',icon('layers',16)+blockStatus(),'toolbtn')}${btn('deload:'+week(),'Deload week '+week(),'toolbtn')}${btn('kit','Gym equipment','toolbtn')}${btn('library','Exercise library','toolbtn')}</div>
-  ${planningPanel()}<div class="programs">${plans[split()].map((plan,d) => `<section class="panel">
+  ${programTools()}${planningPanel()}<div class="programs">${plans[split()].map((plan,d) => `<section class="panel">
     <small class="kicker">Day ${d+1} · ${days[calendar[split()].indexOf(d)]}</small><h2>${nameOfDay(d)}</h2>
     ${session(d).map(e=>`<div class="target"><span>${esc(e.name)}</span><strong>${e.sets} × ${range(e)}</strong></div>`).join('')}
     ${btn('day:'+d,'Open workout '+icon('arrow-right',16),'textbutton')}</section>`).join('')}</div>
@@ -185,14 +187,14 @@ function progressPage() {
 }
 function render() {
   applyLook();
-  $('#nav').innerHTML = [['workout','dumbbell','Workout'],['program','calendar-days','Program'],['progress','chart-no-axes-combined','Progress'],['insights','activity','Insights'],['nutrition','book-open','Nutrition']].map(([id,i,n])=>btn(id,icon(i,18)+n,id===page?'active':'')).join('');
+  $('#nav').innerHTML = [['workout','dumbbell','Workout'],['program','calendar-days','Program'],['progress','chart-no-axes-combined','Progress'],['insights','activity','Insights'],['nutrition','book-open','Nutrition'],['hub','layers','More']].map(([id,i,n])=>btn(id,icon(i,18)+n,id===page?'active':'')).join('');
   main.innerHTML = (storageOK?'':'<p class="warning">Browser storage unavailable. Changes are temporary. Export your log in Settings before closing.</p>') +
     (page==='workout'?dashboard():page==='program'?program():page==='insights'?insightsPage():page==='nutrition'?nutritionPage():progressPage());
   if(page==='nutrition') weighSummary();
   displayRelease();
 }
 function modal(title, body, onSave) {
-  dialog.classList.remove("one-hand","immersive");
+  dialog.classList.remove("one-hand","immersive","focused");dialog.ontouchstart=dialog.ontouchend=null;
   dialog.innerHTML = `<div class="row modalhead"><h2 id="dialogTitle">${esc(title)}</h2>${btn('close',icon('x',21),'icon','Close')}</div>
     <form>${body}<div id="error" role="alert"></div></form>`;
   $('dialog form').onsubmit = event => {
@@ -211,33 +213,33 @@ function number(name, value, min=0, max=100, step=1, extra='') {
 function logDialog(e) {
   const {previous,current} = records(state,e.id,week());
   const target = targetFor(e,previous);
-  const mixed = current && new Set(current.weights).size>1;
+  const mixed = current ? new Set(current.weights).size>1 : !!target?.parts;
   const count = target?.reps ?? e.low;
   modal(e.name,`
     <p>Week ${week()} · ${countText(e)}</p>
     ${exerciseTools(e)}${exerciseHint(e)}
     ${!current?btn('train:'+session().findIndex(item=>item.id===e.id),icon('play',15)+'Track one set at a time','track-link'):''}
-    ${target?`<p class="tip">Target &nbsp; ${weightText(target.kg)} · ${e.sets} × ${target.reps} reps</p>`:''}
-    <label id="same">Weight (kg)${number('kg',current?.weights[0]??'',0,2000,.01,'placeholder="Enter actual weight" autofocus')}</label>
+    ${target?`<p class="tip">Target &nbsp; ${targetText(e,target)}</p>`:''}
+    <label id="same">${loadRule(e,week()).mode==='assisted'||current?.loadMode?'Assistance':'Weight'} (${unit()})${number('kg',displayLoad(current?.weights[0]??''),0,displayLoad(2000),.01,'placeholder="Enter actual weight" autofocus')}</label>
     <label class="checkbox"><input type="checkbox" id="vary" ${mixed?'checked':''}> Different weights per set</label>
     <div class="setlist">${Array.from({length:e.sets},(_,i)=>`<div class="setrow">
       <span>Set ${i+1}</span>
-      <label class="vary">kg ${number('kg'+i,current?.weights[i]??'',0,2000,.01,'aria-label="Weight for set '+(i+1)+'"')}</label>
+      <label class="vary">${unit()} ${number('kg'+i,displayLoad(current?.weights[i]??target?.parts?.[i]?.kg??''),0,displayLoad(2000),.01,'aria-label="Weight for set '+(i+1)+'"')}</label>
       <div class="repcontrol"><span>Reps</span>
         ${btn('less:'+i,icon('minus',16),'icon','Subtract one rep from set '+(i+1))}
-        ${number('rep'+i,current?.reps[i]??count,0,999,1,'aria-label="Reps for set '+(i+1)+'"')}
+        ${number('rep'+i,current?.reps[i]??target?.parts?.[i]?.reps??count,0,999,1,'aria-label="Reps for set '+(i+1)+'"')}
         ${btn('moreRep:'+i,icon('plus',16),'icon','Add one rep to set '+(i+1))}
       </div>
     </div>${quickReps(i)}`).join('')}</div>
     ${editSpecial(current)}${rirControl(current?.rir)}
-    <p class="hint">Enter 0 reps for a missed set. For bodyweight lifts, log only added weight. For dumbbells, use kg per hand.</p>
+    <p class="hint">Enter 0 reps for a missed set. For bodyweight lifts, log only added weight. For dumbbells, enter weight per hand.</p>
     <label class="checkbox"><input type="checkbox" name="hold" ${current?.hold?'checked':''}> Repeat instead of increasing next week</label>
     ${submit(current?'Update lift':'Save lift')}
     ${current?btn('delete','Remove log','danger wide'):''}
   `,data=>{
     const weights = [], reps = [];
     for(let i=0;i<e.sets;i++){
-      weights.push(Number(data.get($('#vary').checked?'kg'+i:'kg')));
+      weights.push(inputLoad(+data.get($('#vary').checked?'kg'+i:'kg')));
       reps.push(Number(data.get('rep'+i)));
     }
     const before=structuredClone(state);
@@ -251,7 +253,7 @@ function logDialog(e) {
     if(current) edited.time=current.time;
     afterLift(e,!!current);
     const next=targetFor(e,records(state,e.id,week()).current,week()+1);
-    save(recordMessage(e,current)||'Week '+(week()+1)+' target · '+weightText(next.kg)+' · '+e.sets+' × '+next.reps+' reps',before);
+    save(recordMessage(e,current)||'Week '+(week()+1)+' target · '+targetText(e,next),before);
   });
   function toggle() {
     const varying = $('#vary').checked;
@@ -266,15 +268,15 @@ function logDialog(e) {
   }
   toggle();
   $('#vary').onchange=toggle;
-  rememberForm('log-'+detailId(e)+'-'+(current?'edit':'new'));
+  rememberForm('log-'+(prefs.pounds?'lb-':'')+detailId(e)+'-'+(current?'edit':'new'));
   if (previous && !current) {
     $('#same').insertAdjacentHTML('beforebegin',btn('reuse','Use last result · '+summary(previous),'reuse'));
     $('dialog [data-action="reuse"]').onclick=()=>{
       $('#vary').checked=new Set(previous.weights).size>1;
-      $('#same input').value=previous.weights[0];
+      $('#same input').value=displayLoad(previous.weights[0]);
       toggle();
-      previous.weights.forEach((kg,i)=>{
-        $('input[name="kg'+i+'"]').value=kg;
+      previous.weights.slice(0,e.sets).forEach((kg,i)=>{
+        $('input[name="kg'+i+'"]').value=displayLoad(kg);
         $('input[name="rep'+i+'"]').value=previous.reps[i];
       });
     };
@@ -295,19 +297,23 @@ function options(e, i) {
   modal(e.name,`
     <p>${muscles[e.muscle]} · ${countText(e)}</p>
     ${exerciseTools(e)}${exerciseHint(e)}
-    ${milestoneLabel(e,true)}
+    ${milestoneLabel(e,true)}${liftActions(e,i)}
     ${!r.current?btn('train:'+i,icon('play',15)+'Track one set at a time','track-link'):''}
     ${state.history.some(item=>item.id===e.id)?btn('chart:'+i,icon('trending-up')+'View progress','textbutton wide'):''}
     ${r.previous?`<p>Week ${r.previous.week} · ${summary(r.previous)}</p>`:''}
-    ${next?`<p class="tip">${r.current?'Next week':'Target'} · ${weightText(next.kg)} · ${e.sets} × ${next.reps} reps<br>${next.why}</p>`:''}
+    ${next?`<p class="tip">${r.current?'Next week':'Target'} · ${targetText(e,next)}<br>${next.why}</p>`:''}
     ${!e.from ? btn('add:'+i,icon('plus')+'Add accessory to this exercise','secondary wide') : btn('remove:'+i,icon('trash-2')+'Retire accessory','danger wide')}
     ${canSwap?`<label>Default variation<select name="choice" ${r.current?'disabled':''}>${e.choices.map((n,j)=>`<option value="${j}" ${j===e.usual?'selected':''}>${n}</option>`).join('')}</select></label>${r.current?'<p class="hint">This lift is logged. Change variations in a new week.</p>':''}`:''}
-    ${e.from?`<p class="tip">Weekly · ${nameOfDay(day())} · since week ${e.from}. Targets use this accessory’s own working sets.</p>`:""}${coachFields(e)}
+    ${e.from?`<p class="tip">Weekly · ${nameOfDay(day())} · since week ${e.from}. ${state.links?.[e.id]?'Progression shared across days.':'Targets use this accessory’s own working sets.'}</p>`:""}${coachFields(e)}
     <label>Weight step (kg)${number('step',e.step,.01,50,.01)}</label>
     <p class="hint">Use the smallest increase available for this lift. Each variation keeps separate targets.</p>${submit('Save settings')}
   `,data=>{
     if(!saveCoachFields(e,data)) return;
-    if(+data.get('step')!==e.step || state.steps[e.id]!=null)state.steps[e.id]=Number(data.get('step'));
+    if(+data.get('step')!==e.step){
+      state.steps[e.id]=Number(data.get('step'));
+      const change=state.revisions?.filter(x=>x.id===e.id&&x.w<=week()).sort((a,b)=>b.w-a.w)[0];
+      if(change)change.step=state.steps[e.id];
+    }
     if (data.has('choice') && +data.get('choice')!==e.usual) {
       state.choices[e.slot+'@'+week()]=Number(data.get('choice'));
       if(state.swaps) delete state.swaps[e.slot+'@'+week()];
@@ -316,7 +322,7 @@ function options(e, i) {
   });
 }
 function accessory(parent, abs = false) {
-  const bases = session().filter(e=>!e.from);
+  const bases = workout({...state,revisions:[]},day(),week()).filter(e=>!e.from);
   modal('Add accessory',`
     <label>Attach to<select name="slot" id="slot">${bases.map(e=>`<option value="${e.slot}" ${parent?.slot===e.slot?'selected':''}>${esc(e.name)}</option>`).join('')}</select></label>
     <label>Exercise name<input name="name" maxlength="60" required placeholder="e.g. Cable fly" value="${abs?'Weighted Ab Crunch':''}" autofocus></label>
@@ -362,12 +368,12 @@ function settings() {
     <p>Each split saves its own week, targets and accessory lifts. Adjust the weight step in each exercise’s menu.</p>
     ${btn('profile',icon('target')+'Profile & appearance','secondary wide')}
     ${btn('transfer',icon('download')+'Backup & phone transfer','secondary wide')}
-    ${btn('coaching',icon('zap')+'Coaching & equipment','secondary wide')}
+    ${btn('training-prefs','Gym controls & units','secondary wide')}${btn('coaching',icon('zap')+'Coaching & equipment','secondary wide')}
     ${btn('schedule-setup',icon('calendar-days')+'Schedule & reminders','secondary wide')}
     ${btn('rules',icon('info')+'How targets work','secondary wide')}
     ${btn('privacy',icon('circle-check')+'Privacy lock','secondary wide')}
     ${btn('release',icon('zap')+'What’s new','secondary wide')}
-    ${backupHealth()}${window.repflowCloud?.panel() || ''}
+    ${btn('check-data','Data checks & reminders','secondary wide')}${backupHealth()}${window.repflowCloud?.panel() || ''}
     ${btn('recovery',icon('history')+'Recovery snapshots','secondary wide')}
     ${btn('csv',icon('download')+'Export workouts to CSV','secondary wide')}
     <h3 class="spaced">Local backup</h3><p>Backups include workouts, ratings, reps in reserve, goals and supersets. Device settings, exercise notes, nutrition, check-ins, measurements and photos stay on this device and are lost if you clear site data.</p>
@@ -419,9 +425,10 @@ function validate(data) {
     if(typeof slot!=='string' || !id.startsWith(slot+'-a') || (until!=null && !int(until,from))) throw Error('Invalid accessory');
     return {id,slot,name,muscle,sets,low,high,step,from,until,...(startKg!=null?{startKg}:{})};
   });
-  clean.history=data.history.map(({id,name,muscle,day,week,split,weights,reps,hold,time,rating,rir,methods})=>({
-    id,name,muscle,day,week,split,weights,reps,hold:!!hold,time,...(ratings.includes(rating)?{rating}:{}),...(int(rir,0,5)?{rir}:{}),...(methods?{methods:validMethods(methods,reps.length)}:{})
+  clean.history=data.history.map(({id,name,muscle,day,week,split,weights,reps,hold,time,rating,rir,methods,loadMode})=>({
+    id,name,muscle,day,week,split,weights,reps,hold:!!hold,time,...(loadMode==="assisted"?{loadMode}:{}),...(ratings.includes(rating)?{rating}:{}),...(int(rir,0,5)?{rir}:{}),...(methods?{methods:validMethods(methods,reps.length)}:{})
   }));
+  planFields(data,clean,id,int,val);
   for(const [key,sets] of Object.entries(data.drafts || {})) {
     const [exerciseId,w,...extra]=key.split('@');
     if(extra.length || !id(exerciseId) || !int(+w,1) || String(+w)!==w) throw Error('Invalid draft');
@@ -452,6 +459,7 @@ function tick() {
   checkReminder();
   if(deadline) {
     remaining=Math.max(0,Math.ceil((deadline-Date.now())/1000));
+    speakRest();
     if(!remaining) {
       deadline=0;
       rememberTimer();
@@ -483,12 +491,35 @@ document.addEventListener('click',event=>{
   const i=Number(arg), e=session()[i];
   if(['split','day','next','prev','advance'].includes(action)) stopClock();
   switch(action) {
+    case 'hub':return toolsHub();
+    case 'routines':return routines();
+    case 'routine-open':return routineOpen(i,+button.dataset.action.split(':')[2]);
+    case 'routine-day':return routineDay(i);
+    case 'revise':return reviseLift(e);
+    case 'distribute':return distribute(e);
+    case 'carry':return carryOver();
+    case 'pauses':return managePauses();
+    case 'strategy':return progressionPanel(e);
+    case 'star-lift':return favouriteLift(e);
+    case 'training-prefs':return trainingPreferences();
+    case 'future':return futureCalendar();
+    case 'history-search':return searchLog();
+    case 'restore-lift':return restoreLift(e);
+    case 'fast-food':return fastFood();
+    case 'food-tools':return foodTools();
+    case 'growth':return growthDashboard();
+    case 'cardio':return cardioHome();
+    case 'intervals':return intervals();
+    case 'recovery-day':return recoveryDay();
+    case 'journey':return journey();
+    case 'load-tool':return loadTool();
+    case 'check-data':return checkData();
     case 'profile':case 'year':case 'weekly-coach':case 'muscle':case 'deload':case 'blocks':
     case 'transformation':case 'skip-photo':case 'wipe':case 'recipe':case 'scan':case 'meal-week':
     case 'pantry':case 'supplements':case 'taken':case 'transfer':case 'trash':case 'duplicates':case 'seal':case 'unseal':
       return studioAction(action,i);
     case 'add-load': {
-      const input=$('#live-kg');input.value=round(Math.min(2000,+input.value+i));input.dispatchEvent(new Event('input',{bubbles:true}));return;
+      const input=$('#live-kg');input.value=round(Math.min(+input.max,+input.value+i));input.dispatchEvent(new Event('input',{bubbles:true}));return;
     }
     case 'library':return liftLibrary();
     case 'new-move':return editMove(i);
@@ -558,7 +589,7 @@ document.addEventListener('click',event=>{
       const target=targetFor(e,records(state,e.id,week()).previous);
       if(!target||target.manual) return logDialog(e);
       const before=structuredClone(state);
-      logResult(state,e,day(),week(),Array(e.sets).fill(target.kg),Array(e.sets).fill(target.reps));
+      logResult(state,e,day(),week(),target.parts?.map(x=>x.kg)??Array(e.sets).fill(target.kg),target.parts?.map(x=>x.reps)??Array(e.sets).fill(target.reps));
       pulse();afterLift(e,false);
       return save(recordMessage(e)||'Target logged',before);
     }
@@ -581,7 +612,7 @@ document.addEventListener('click',event=>{
       const a=document.createElement('a');
       a.href=URL.createObjectURL(new Blob([JSON.stringify(state)],{type:'application/json'}));
       a.download='repflow-'+new Date().toISOString().slice(0,10)+'.json';
-      a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);return;
+      a.click();prefs.lastExport=dateKey();storePrefs();setTimeout(()=>URL.revokeObjectURL(a.href),1000);return;
     }
     case 'restore': return $('#file').click();
     case 'timer': return timerDialog();
@@ -602,7 +633,7 @@ dialog.addEventListener('click',event=>{
   if(event.target===dialog && !dialog.matches(':hover')) dialog.close();
 });
 $('header [data-action="settings"]').innerHTML=icon('settings',20);
-restoreTimer();
+showAvatar();refreshMass();restoreTimer();
 wakeScreen();
 tick();
 setInterval(tick,500);

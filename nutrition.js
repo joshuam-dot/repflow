@@ -25,7 +25,7 @@ function nutritionPage() {
   return `<div class="sectiontitle"><h1>Nutrition</h1><div class="weeknav"><div>${btn('food-prev',icon('chevron-left'),'icon','Previous date')}
     <input id="diary-date" type="date" value="${diaryDate}" max="${dateKey()}" min="2000-01-01" aria-label="Diary date">
     ${btn('food-next',icon('chevron-right'),'icon','Next date',diaryDate>=dateKey())}</div></div></div>
-    ${kitchenLinks()}<div class="food-grid"><div>
+    ${kitchenLinks()}<div class="analysis-links">${btn('food-tools','Meal planning & budget','toolbtn')}${btn('fast-food','Quick calories & protein','toolbtn')}</div><div class="food-grid"><div>
       <section class="panel"><div class="line"><h2>${esc(plan)}</h2>${btn('food-plan',icon('target',16)+'Targets','textbutton')}</div>
       ${meter('Energy',sum('kcal'),'kcal','kcal')}${meter('Protein',sum('protein'),'protein','g')}${macros.map(k=>meter(k[0].toUpperCase()+k.slice(1),sum(k),k,'g')).join('')}
       ${today.items.some(x=>macros.some(k=>x[k]==null))?'<p class="hint">Some entries lack macro values. Totals count known values only.</p>':''}
@@ -36,7 +36,7 @@ function nutritionPage() {
       <div class="metrics"><div><strong>${today.sleep!=null?today.sleep+' h':'—'}</strong>Sleep</div><div><strong id="weigh-value">—</strong>Weight</div></div><p id="weekly-average"></p>
       ${btn('body-trends','Body trends','secondary wide')}</section>
       </div><div><section class="panel"><div class="line"><h2>Food diary</h2>${btn('food-add',icon('plus',16)+'Add food','textbutton')}</div>
-      ${today.items.map((x,i)=>`<div class="line plan-item"><div><b>${esc(x.name)} × ${x.qty}</b><p>${round(x.kcal*x.qty)} kcal · ${round(x.protein*x.qty)} g protein</p></div>${btn('food-add:'+i,icon('pencil'),'icon','Edit food')}</div>`).join('')||'<p>Add a meal from its label or pick a saved food.</p>'}
+      ${today.items.map((x,i)=>`<div class="line plan-item"><div><b>${esc(x.name)} × ${x.qty}</b>${x.timing?'<small> · '+esc(x.timing)+'</small>':''}<p>${round(x.kcal*x.qty)} kcal · ${round(x.protein*x.qty)} g protein</p></div>${btn('food-add:'+i,icon('pencil'),'icon','Edit food')}</div>`).join('')||'<p>Add a meal from its label or pick a saved food.</p>'}
       ${btn('meal-list',icon('book-open')+'Saved & frequent foods','primary wide')}
       ${btn('shopping',icon('list-checks')+'Shopping list · '+food.shopping.filter(x=>!x.done).length,'secondary wide')}
       </section><p class="hint">Food, sleep, check-ins and weigh-ins are saved on this device only. Clearing site data removes them.</p></div></div>`;
@@ -85,12 +85,12 @@ function editFood(i,seed) {
   modal(item?'Edit diary entry':'Add food',`<p>${diaryDate} · enter values per serving</p>
     <label>Food or meal<input required maxlength="70" name="food" value="${esc(x.name||'')}" placeholder="e.g. Oats with yoghurt"></label>
     <div class="fields"><label>kcal${number('kcal',x.kcal??'',0,99999,.01)}</label><label>Protein g${number('protein',x.protein??'',0,9999,.01)}</label><label>Servings${number('qty',x.qty||1,.01,999,.01)}</label></div>
-    ${foodExtra(x)}<label>Shopping ingredients<input maxlength="300" name="ingredients" value="${esc(x.ingredients||'')}" placeholder="Oats, yoghurt, berries"></label>
+    ${mealTiming(x.timing)}${foodExtra(x)}<label>Shopping ingredients<input maxlength="300" name="ingredients" value="${esc(x.ingredients||'')}" placeholder="Oats, yoghurt, berries"></label>
     <label class="checkbox"><input type="checkbox" name="favourite"> Save or update meal for later</label>
     ${submit(item?'Update entry':'Log food')}
     ${item?btn('remove-food','Delete entry','danger wide'):btn('meal-list','Choose from library','secondary wide')}`,data=>{
       const name=data.get('food').trim();if(!name) return $('#error').textContent='Enter a name.';
-      const result={...extraFoodValues(data),...(x.recipe?{recipe:x.recipe}:{}),name,kcal:+data.get('kcal'),protein:+data.get('protein'),qty:+data.get('qty'),ingredients:data.get('ingredients').trim()};
+      const result={timing:data.get('timing'),...extraFoodValues(data),...(x.recipe?{recipe:x.recipe}:{}),name,kcal:+data.get('kcal'),protein:+data.get('protein'),qty:+data.get('qty'),ingredients:data.get('ingredients').trim()};
       const d=foodDay(diaryDate,true);d.mode??=food.mode;
       if(item) d.items[i]=result;else d.items.push(result);
       if(data.has('favourite')) {food.meals=food.meals.filter(m=>m.name!==name&&(!result.barcode||m.barcode!==result.barcode));food.meals.unshift(result);}
@@ -132,7 +132,7 @@ function mealList() {
 }
 function shoppingList() {
   modal('Shopping list',`<p>Use + List on a saved meal to add its ingredients.</p>
-    ${food.shopping.map((x,i)=>`<label class="checkbox"><input type="checkbox" data-buy="${i}" ${x.done?'checked':''}>${esc(x.name)}</label>`).join('')}
+    ${shoppingSections()}
     <label>Extra item<input name="extra" maxlength="120" required></label>${submit('Add item')}${btn('meal-list','Browse meals','secondary wide')}${btn('clear-bought','Clear checked items','textbutton wide')}`,data=>{
       const name=data.get('extra').trim();if(name)food.shopping.push({name,done:false});
       if(saveFood()){render();shoppingList();}

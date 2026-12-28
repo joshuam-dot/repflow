@@ -1,0 +1,173 @@
+'use strict';
+const unit=()=>prefs.pounds?'lb':'kg';
+const displayLoad=kg=>kg===''?'':round(kg*(prefs.pounds?2.20462262:1));
+const inputLoad=v=>round(v/(prefs.pounds?2.20462262:1));
+const ruleNames={regular:'Handbook',individual:'Progress each set separately',assisted:'Assisted · reduce assistance',body:'Added weight · adjust for body mass',percent:'Percentage of training max',steady:'Fixed load · progress reps'};
+let weighIns=[];
+async function refreshMass(){
+  try{weighIns=(await journalStore('measurements','getAll')).filter(x=>x.values[0]>0);if(page==='workout'&&!dialog.open&&Object.values(prefs.training||{}).some(x=>x.mode==='body'))render();}catch{}
+}
+const massOn=date=>weighIns.filter(x=>x.date<=date).at(-1)?.values[0];
+function loadRule(e,w){
+  const rule=prefs.training?.[e.id];
+  if(!rule||!Object.hasOwn(ruleNames,rule.mode))return {mode:'regular'};
+  if(rule.weeks&&(w<rule.start||w>=rule.start+rule.weeks))return rule.previous||{mode:'regular'};
+  return rule;
+}
+function targetText(e,t){
+  if(!t)return 'Choose first load';
+  if(t.parts)return t.parts.map(p=>displayLoad(p.kg)+' × '+p.reps).join(' / ')+' ('+unit()+' × reps)';
+  return (t.assisted?displayLoad(t.kg)+' '+unit()+' assistance':weightText(t.kg))+' · '+e.sets+' × '+t.reps+' reps';
+}
+function targetFor(e,previous,w=week()){
+  const rule=loadRule(e,w),gear=gearFor(e),step=gear?.step||e.step,seed=state.seeds?.[e.id];
+  const r=workingResult(previous);
+  const base=basicTarget(e,previous,w);
+  const custom=(kg,reps,why,assisted=false)=>{
+    const load=round(Math.max(0,Math.min(2000,kg)));
+    const actual=gearWeight(gear,load);
+    const manual=load!==actual&&(!actual||actual>load||assisted)||kg>2000;
+    return {kg:manual?load:actual,reps,assisted,manual,why:why+(manual?' · check equipment':actual!==load?' · rounded to equipment':'')};
+  };
+  if(previous&&!r)return base;
+  if(r?.loadMode&&rule.mode!=='assisted')return {kg:0,reps:e.low,manual:true,why:'Previous weight was assistance · choose a new load or enable assistance'};
+  const review=prefs.rules?.[detailId(e,w)],lighter=review==='light'||w===week()&&prefs.returnMode?.[clockId()];
+  if(rule.mode==='assisted'){
+    if(!r)return base?{...base,assisted:true,why:'Initial assistance'}:null;
+    const kg=Math.max(...r.weights),n=Math.min(...r.reps);
+    if(lighter||n<e.low)return custom(kg+step,e.low,'Increase assistance by one step',true);
+    if(!r.hold&&!review&&n>=e.high&&r.weights.length>=e.sets&&r.weights.every(x=>x===kg)&&kg>0)return custom(kg-step,e.low,'All sets at ceiling · less assistance',true);
+    return custom(kg,Math.min(e.high,n+Number(!r.hold&&!review)),'Keep assistance · build reps',true);
+  }
+  if(!r&&seed&&seed.w<=w)return custom(seed.kg,seed.n,'Copied starting target');
+  if(r&&(lighter||review||r.hold||prefs.adaptive&&['Difficult','Failed'].includes(r.rating)))return base;
+  if(rule.mode==='percent'&&rule.max>0&&rule.percent>0){
+    const exact=rule.max*rule.percent/100;
+    const t=custom(gear?exact:Math.floor((exact+.000001)/step)*step,e.low,Number(rule.percent)+'% of '+weightText(rule.max)+' · rounded down');
+    if(!t.kg||r&&Math.min(...r.weights)>0&&t.kg>Math.min(...r.weights)*1.1+.001){t.manual=true;t.why+=' · verify change manually';}
+    return t;
+  }
+  if(!r)return base;
+  if(rule.mode==='individual'&&r.weights.length===e.sets){
+    const parts=r.weights.map((kg,i)=>basicTarget({...e,sets:1},{...r,methods:null,weights:[kg],reps:[r.reps[i]]},w));
+    return {...parts[0],parts,manual:parts.some(x=>x.manual),why:'Per set · '+parts.map((x,i)=>(i+1)+' '+x.why).join(' / ')};
+  }
+  const kg=Math.min(...r.weights),reps=Math.min(...r.reps);
+  if(rule.mode==='steady')return custom(kg,Math.max(e.low,Math.min(e.high,reps+1)),'Fixed load · add reps to ceiling');
+  if(rule.mode==='body'){
+    const before=massOn(dayOf(r)),now=massOn(dateKey());
+    if(!before||!now)return {...base,manual:true,why:'Log body mass for both dates or choose added load manually'};
+    const adjusted=base.kg+before-now;
+    const t=custom(gear?adjusted:Math.floor((adjusted+.00001)/step)*step,base.reps,'Added load adjusted for body mass change of '+round(now-before)+' kg');
+    if(adjusted<0||t.kg>kg+step+.001||base.manual){t.manual=true;t.why+=' · review added load';}
+    return t;
+  }
+  return base;
+}
+function liftActions(e,i){
+  return '<div class="feature-grid">'+btn('strategy:'+i,'Progression','toolbtn')+btn('revise:'+i,'Sets & pauses','toolbtn')+btn('star-lift:'+i,prefs.stars?.includes(e.id)?'★ Favourite':'☆ Favourite','toolbtn')+(e.from?btn('distribute:'+i,'Copy / move','toolbtn'):'')+btn('restore-lift:'+i,'Older versions','toolbtn')+'</div>';
+}
+function progressionPanel(e){
+  const saved=prefs.training?.[e.id]||{mode:'regular'},w=week()+Number(!!records(state,e.id,week()).current);
+  const previous=records(state,e.id,w).previous,t=targetFor(e,previous,w);
+  const trial=saved.weeks,history=state.history.filter(r=>r.id===e.id).sort((a,b)=>a.week-b.week);
+  const before=history.filter(r=>r.week<saved.start).at(-1),during=history.filter(r=>r.week>=saved.start&&r.week<saved.start+trial).at(-1);
+  modal('Progression',`<h3>${esc(e.name)}</h3><p>W${w} · ${targetText(e,t)}</p>
+    <p class="tip">${previous?'W'+previous.week+' · '+summary(previous)+'<br>':''}${t?.why||'Log a starting load to establish a baseline.'}<br>Range ${range(e)} · step ${weightText(gearFor(e)?.step||e.step)}. The handbook uses the lowest completed working set. Drop and skipped sets are excluded.</p>
+    ${trial?'<p>Trial W'+saved.start+'–'+(saved.start+trial-1)+' · '+(w>=saved.start+trial?'finished':'in progress')+'<br>Before · '+(before?summary(before):'No baseline')+'<br>Trial · '+(during?summary(during):'Awaiting results')+'</p>':''}
+    <label>Method on this device<select name="mode">${Object.entries(ruleNames).map(([key,title])=>'<option value="'+key+'" '+(saved.mode===key?'selected':'')+'>'+title+'</option>').join('')}</select></label>
+    <div id="max-fields" class="fields"><label>Training max (kg)${number('max',Number(saved.max)||100,.01,2000,.01)}</label><label>Percent${number('percent',Number(saved.percent)||75,1,100,.5)}</label></div>
+    <label>Trial weeks · 0 for ongoing${number('weeks',0,0,52)}</label>
+    <p class="hint">A trial returns to your prior method automatically. For assistance, enter the machine counterweight. Body mass uses weigh-ins saved at the time of the lift and today. Always review a new method before accepting.</p>${submit('Save progression')}`,data=>{
+      const mode=data.get('mode'),weeks=+data.get('weeks');
+      if(weeks&&mode==='assisted')return $('#error').textContent='Use ongoing for assistance to keep counterweights separate.';
+      const prior=loadRule(e,w);
+      const choice={mode,start:w,weeks,max:+data.get('max'),percent:+data.get('percent'),previous:{mode:prior.mode,max:prior.max,percent:prior.percent}};
+      (prefs.training??={})[e.id]=choice;
+      if(state.links?.[e.id])for(const [id,group] of Object.entries(state.links))if(group===state.links[e.id])prefs.training[id]=choice;
+      storePrefs();dialog.close();render();
+    });
+  const select=$('#dialog [name=mode]');select.onchange=()=>$('#max-fields').hidden=select.value!=='percent';select.onchange();
+}
+function trainingPreferences(){
+  modal('Gym controls',`${[['focusMode','Focus mode'],['swipe','Swipe between pending exercises'],['smartRest','Extra 30 seconds after missed reps'],['fatigue','Suggest a change when reps fall'],['voice','Speak the last 3 seconds of rest'],['pounds','Log workouts in pounds']].map(([k,n])=>'<label class="checkbox"><input type="checkbox" name="'+k+'" '+(prefs[k]?'checked':'')+'>'+n+'</label>').join('')}
+    <p class="hint">Spoken countdown needs a local English voice and an active screen. ${localVoice()?'Voice available.':'No local voice detected.'} Loads are stored in kg. Equipment setup, body measurements and reports stay in kg.</p>${submit('Save gym controls')}`,data=>{
+    for(const k of ['focusMode','swipe','smartRest','fatigue','voice','pounds'])prefs[k]=data.has(k);
+    storePrefs();dialog.close();render();
+  });
+}
+function localVoice(){return window.speechSynthesis?.getVoices().find(v=>v.localService&&v.lang.startsWith('en'));}
+let lastSpoken='';
+function speakRest(){
+  if(!prefs.voice||remaining>3||!remaining||lastSpoken===deadline+'-'+remaining||document.hidden)return;
+  lastSpoken=deadline+'-'+remaining;
+  const voice=localVoice();if(!voice||speechSynthesis.speaking)return;
+  try{const speech=new SpeechSynthesisUtterance(String(remaining));speech.voice=voice;speechSynthesis.speak(speech);}catch{}
+}
+function quickList(){
+  const items=session(),stars=items.filter(e=>prefs.stars?.includes(e.id));
+  return `<details class="checklist"><summary>Checklist · ${completed(day())}/${items.length} · ${finishForecast()}</summary>${items.map((e,i)=>{
+    const r=records(state,e.id,week()).current;
+    return btn((r?'log:':'train:')+i,(r?'✓ ':'○ ')+esc(e.name)+' · '+(r?e.sets:draftSets(state,e,week()).length)+'/'+e.sets,'textbutton wide');
+  }).join('')}${btn('training-prefs','Gym controls','toolbtn')}</details>
+    ${stars.length?'<div class="analysis-links">'+stars.map(e=>btn((records(state,e.id,week()).current?'log:':'train:')+items.indexOf(e),'★ '+esc(e.name),'toolbtn')).join('')+'</div>':''}`;
+}
+function favouriteLift(e){
+  const stars=new Set(prefs.stars||[]);if(stars.has(e.id))stars.delete(e.id);else stars.add(e.id);
+  prefs.stars=[...stars];storePrefs();dialog.close();render();
+}
+function liveProgress(e,i,saved,target){
+  const list=session(),total=list.reduce((n,x)=>n+x.sets,0);
+  const done=list.reduce((n,x)=>n+(records(state,x.id,week()).current?x.sets:draftSets(state,x,week()).length),0);
+  const last=saved.at(-1),fall=prefs.fatigue&&last&&!['skip','drop'].includes(state.pendingMethods?.[detailId(e)]?.at(-1)?.kind)&&last[1]<(saved.at(-2)?.[1]??target?.reps??e.low);
+  return `<div class="set-status"><span>${done}/${total} sets · ${finishForecast()}</span>${btn('minimal',prefs.focusMode?'Full view':'Focus','textbutton')}</div>
+    ${fall?'<div class="plan-item"><b>Reps dropped</b><div class="analysis-links">'+btn('keep-load','Keep','toolbtn')+btn('longer','+30 s','toolbtn')+btn('ease','Ease one step','toolbtn')+'</div></div>':''}
+    ${last?btn('correct-set','Correct set '+saved.length,'textbutton'):''}`;
+}
+function bindLive(e,i,saved){
+  const find=a=>$('#dialog [data-action="'+a+'"]');
+  const focus=()=>dialog.classList.toggle('focused',!!prefs.focusMode&&!$('#dialog [name=method]')?.value);
+  focus();find('minimal').textContent=dialog.classList.contains('focused')?'Full view':'Focus';find('minimal').onclick=()=>{if($('#dialog [name=method]')?.value)return $('#error').textContent='Use Standard set type to enter Focus.';
+    prefs.focusMode=!dialog.classList.contains('focused');storePrefs();focus();find('minimal').textContent=prefs.focusMode?'Full view':'Focus';};
+  const last=saved.at(-1);
+  for(const key of ['keep-load','longer','ease'])if(find(key))find(key).onclick=()=>{
+    if(key==='longer'){deadline=Math.max(Date.now(),deadline)+30000;timerUsed=true;rememberTimer();tick();}
+    else {
+      const step=gearFor(e)?.step||e.step;
+      const kg=key==='ease'?last[0]+(loadRule(e,week()).mode==='assisted'?step:-step):last[0];
+      const el=$('#live-kg');el.value=displayLoad(Math.max(0,Math.min(2000,kg)));el.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+    find(key).closest('.plan-item').remove();
+  };
+  if(last)find('correct-set').onclick=()=>{
+    const sheet=helper('Correct last set',`<form><p>Replacing with a standard set</p><label>${unit()}${number('load',displayLoad(last[0]),0,displayLoad(2000),.01)}</label><label>Reps${number('reps',last[1],0,999)}</label>${submit('Correct set')}</form>`);
+    sheet.querySelector('form').onsubmit=event=>{
+      event.preventDefault();const data=new FormData(event.target),kg=inputLoad(+data.get('load'));
+      if(!checkLoad(e,[kg]))return;
+      last[0]=kg;last[1]=+data.get('reps');
+      const methods=state.pendingMethods?.[detailId(e)];if(methods)methods[saved.length-1]=null;
+      sheet.close();persistTraining();render();train(i);
+    };
+  };
+  if(!prefs.swipe)return;
+  let start;
+  dialog.ontouchstart=ev=>{start=ev.target.closest('input,select,button,textarea')?null:ev.touches[0];};
+  dialog.ontouchend=ev=>{
+    if(!start)return;
+    const end=ev.changedTouches[0],dx=start.clientX-end.clientX;
+    if(Math.abs(dx)<75||Math.abs(start.clientY-end.clientY)>45)return;
+    const order=pendingOrder(),j=order.indexOf(i);
+    if(j>=0&&order.length>1)train(order[(j+(dx>0?1:-1)+order.length)%order.length]);
+  };
+}
+function loadTool(){
+  modal('Adjustable weights',`<label>Implement<select name="type"><option>Barbell</option><option>Dumbbell pair</option></select></label>
+    <label>Target per implement (${unit()})${number('total',displayLoad(40),.01,displayLoad(2000),.01)}</label>
+    <label>Empty bar or handle (${unit()})${number('bar',displayLoad(20),0,displayLoad(2000),.01)}</label>
+    <label>Available plate sizes (${unit()}, comma separated)<input name="sizes" value="${prefs.pounds?'45,25,10,5,2.5':'20,15,10,5,2.5,1.25'}" required></label>
+    ${submit('Calculate plates')}<div id="load-result" class="tip"></div>`,data=>{
+      const total=+data.get('total'),bar=+data.get('bar'),sizes=data.get('sizes').split(',').map(Number);
+      const plates=plateLoad(total,bar,sizes)?.find(x=>x.kg===total)?.plates;
+      $('#load-result').textContent=plates?'Per end · '+(plates.join(' + ')||'empty')+' '+unit()+' · '+plates.length*(data.get('type')==='Barbell'?2:4)+' plates needed assuming enough matching plates':'No exact combination. Check sizes (0.25–50) or adjust the target.';
+    });
+}

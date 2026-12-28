@@ -1,0 +1,39 @@
+.feature-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0 18px}
+.feature-grid .toolbtn{min-height:52px;text-align:left;justify-content:flex-start;padding:9px 10px;gap:9px;line-height:1.3;overflow-wrap:anywhere;background:#121316}
+.feature-grid svg{flex-shrink:0}
+.checklist{margin:12px 0;border:1px solid var(--border);border-radius:12px;background:#15161a;padding:13px;font-size:13px}
+.checklist summary{font-weight:600;cursor:pointer;color:#dadbe0}
+.checklist label,.edit-set label{display:block;font-size:13px;margin:12px 0}
+.set-status{background:var(--panel);display:flex;justify-content:space-between;gap:8px;align-items:center;position:sticky;top:-1px;z-index:5;font-size:12px;padding:8px 0}
+dialog.focused form>:not(.live-inputs,.live-target,.live-save,.setheading,.set-status,#rest-strip,.plan-item,#error,[data-action="correct-set"],.resume-note){display:none}
+dialog.focused .stepper input{font-size:24px;min-height:68px}
+dialog.focused .live-save button{min-height:58px}
+dialog.focused .live-inputs{margin:20px 0}
+.three-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:14px 0}
+.three-stats>div,.interval-face,.badge-card{padding:12px;background:#101114;border:1px solid var(--border);border-radius:12px;overflow-wrap:anywhere}
+.three-stats b,.three-stats small{display:block}
+.three-stats b{color:var(--orange);font-size:19px;margin-bottom:5px}
+.three-stats small{color:var(--muted)}
+.interval-face{text-align:center;padding:30px 10px}
+.interval-face strong{display:block;color:var(--orange);font-size:54px;font-variant-numeric:tabular-nums}
+.badge-card{padding:18px;background:linear-gradient(120deg,#292930,#101114)}
+.badge-card h3{font-size:24px;margin:10px 0}
+.badge-card img,.avatar img{width:100%;height:100%;border-radius:50%;object-fit:cover}
+.badge-card img{width:52px;height:52px}
+.avatar:has(img){padding:0;overflow:hidden}
+dialog .fields:has(>label:nth-child(2):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+dialog .fields>*{min-width:0}
+dialog .plan-item,dialog .line span,dialog .secondary,.prescription{overflow-wrap:anywhere}
+dialog .plan-item .line{flex-wrap:wrap}
+dialog textarea{display:block;width:100%;min-height:95px;margin:10px 0;color:inherit;background:#111215;border:1px solid var(--border);border-radius:8px;padding:10px}
+dialog [hidden]{display:none!important}
+#found .plan-item{margin:10px 0}
+#found p{white-space:pre-wrap}
+.growth-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:12px 0;border-bottom:1px solid var(--border);font-size:13px;text-align:left}
+.growth-row strong{color:var(--orange)}
+.growth-row span{font-size:12px;color:var(--muted);text-align:right}
+#muscle-links [data-region]{cursor:pointer}
+@media(min-width:821px) and (max-width:1150px){nav{gap:13px}nav button{font-size:13px;gap:5px}}
+@media(min-width:641px) and (max-width:925px){nav{gap:7px}nav button{font-size:12px;padding:0 1px}nav svg{display:none}}
+@media(max-width:640px){nav button{min-width:0;font-size:10px;padding:0 1px}nav{gap:0}.feature-grid .toolbtn{font-size:12px}.three-stats>div{padding:10px 7px}}
+@media(max-width:375px){nav button{font-size:9px}.feature-grid .toolbtn{padding:8px;gap:5px}}

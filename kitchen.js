@@ -120,9 +120,11 @@ function pantry(){
   modal('Pantry & costs',`<p>Groceries · ${diaryDate.slice(0,7)} · ${money(spent)}</p>
     <label>Product<select name="stock">${list.map((x,i)=>'<option value="'+i+'">'+esc(x.name)+'</option>').join('')}</select></label>
     <label>Servings on hand${number('stockQty',1,0,9999,.01)}</label>
+    <label>Expiry date<input type="date" name="expiry"></label>
+    <label>Servings purchased (for price history)<input type="number" name="purchased" min=".01" step=".01" max="99999"></label>
     <label>Optional grocery expense on ${diaryDate} (R)<input type="number" name="expense" step=".01" min="0" max="99999"></label>
     ${submit('Update inventory')}<p class="hint">Quantities are manual. Update after use. Set serving prices when saving meals to rank them by cost per gram of protein.</p>
-    ${stock.map((x,i)=>`<div class="line plan-item">${esc(x.name)} · ${x.qty}${btn('stock-edit:'+i,'Edit','toolbtn')}</div>`).join('')}
+    ${stock.map((x,i)=>`<div class="line plan-item">${esc(x.name)} · ${x.qty} ${esc(x.expiry||'')}${btn('stock-edit:'+i,'Edit','toolbtn')}</div>`).join('')}
     <h3>Best value per gram of protein</h3>${ranked.slice(0,6).map(x=>'<p>'+esc(x.name)+' · '+money(x.cost/x.protein)+'/g · '+money(x.cost)+' per serving</p>').join('')||'<p>No priced meals yet.</p>'}
     <h3>Available swaps</h3>
     ${list.filter(x=>x.group&&x.group!=='Other'&&!stock.some(y=>y.name===x.name&&y.qty>0)).map(x=>{
@@ -130,17 +132,17 @@ function pantry(){
       return alt?'<p>'+esc(x.name)+' → '+esc(alt.name)+'</p>':'';
     }).join('')||'<p>Save foods in the same group to find alternatives in stock.</p>'}
     <p class="hint">Compare labels before swapping. Foods in a group can have different nutrients and allergens.</p>
-    <h3>Purchases</h3>${expenses.map((x,i)=>`<div class="line plan-item">${esc(x.name)} · ${x.date} · ${money(x.rand)}${btn('expense-remove:'+i,'×','icon','Remove purchase')}</div>`).join('')}`,data=>{
+    ${priceTrends()}<h3>Purchases</h3>${expenses.map((x,i)=>`<div class="line plan-item">${esc(x.name)} · ${x.date} · ${money(x.rand)} ${x.qty?money(x.rand/x.qty)+'/serving':''}${btn('expense-remove:'+i,'×','icon','Remove purchase')}</div>`).join('')}`,data=>{
       const x=list[+data.get('stock')],qty=+data.get('stockQty');
       food.pantry=stock.filter(y=>y.name!==x.name);
-      if(qty)food.pantry.push({name:x.name,qty});
-      if(+data.get('expense'))expenses.push({name:x.name,rand:+data.get('expense'),date:diaryDate});
+      if(qty)food.pantry.push({name:x.name,qty,expiry:data.get('expiry')});
+      if(+data.get('expense'))expenses.push({name:x.name,qty:+data.get('purchased'),rand:+data.get('expense'),date:diaryDate});
       saveFood();pantry();
     });
   stock.forEach((x,i)=>$('[data-action="stock-edit:'+i+'"]').onclick=()=>{
     const at=list.findIndex(y=>y.name===x.name);
     if(at<0){stock.splice(i,1);saveFood();return pantry();}
-    $('[name=stock]').value=at;$('[name=stockQty]').value=x.qty;dialog.scrollTop=0;
+    $('[name=stock]').value=at;$('[name=stockQty]').value=x.qty;$('[name=expiry]').value=x.expiry||'';dialog.scrollTop=0;
   });
   expenses.forEach((x,i)=>$('[data-action="expense-remove:'+i+'"]').onclick=()=>{if(confirm('Remove this purchase?')){expenses.splice(i,1);saveFood();pantry();}});
 }

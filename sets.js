@@ -4,13 +4,13 @@
 const detailId=(e,w=week())=>e.id+'@'+w;
 function methodLabel(m) {
   if(!m)return '';
-  return m.kind==='sides'?'L '+m.left+' kg × '+m.lr+' · R '+m.right+' kg × '+m.rr:
+  return m.kind==='sides'?'L '+displayLoad(m.left)+' '+unit()+' × '+m.lr+' · R '+displayLoad(m.right)+' '+unit()+' × '+m.rr:
     ({amrap:'AMRAP',skip:'Skipped',drop:'Drop set',fail:'Failed'})[m.kind]||'';
 }
 function extendedSummary(r) {
   return r.weights.map((kg,i)=>{
     const m=r.methods[i],label=methodLabel(m);
-    return m?.kind==='skip'||m?.kind==='sides'?label:(label?label+' ':'')+kg+' × '+r.reps[i];
+    return m?.kind==='skip'||m?.kind==='sides'?label:(label?label+' ':'')+displayLoad(kg)+' × '+r.reps[i];
   }).join(' · ');
 }
 function validMethods(value,count) {
@@ -28,11 +28,11 @@ function validMethods(value,count) {
   });
 }
 function setControls(e,i) {
-  return `<div class="kg-keys">${[1.25,2.5,5].map(k=>btn('add-load:'+k,'+'+k+' kg','toolbtn')).join('')}</div>
+  return `<div class="kg-keys">${(prefs.pounds?[2.5,5,10]:[1.25,2.5,5]).map(k=>btn('add-load:'+k,'+'+k+' '+unit(),'toolbtn')).join('')}</div>
     <details class="set-extra"><summary>Set type · Standard</summary>
     <label>Record as<select name="method"><option value="">Standard</option><option value="skip">Skipped · equipment or time</option>
     <option value="fail">Failed · 0 reps</option><option value="amrap">AMRAP · log actual reps</option><option value="drop">Drop set · reduced load</option><option value="sides">Left and right</option></select></label>
-    <div id="side-entry" hidden>${['Left','Right'].map((side,j)=>`<div class="fields"><label>${side} kg${number(side.toLowerCase(),'',0,2000,.01,'disabled')}</label><label>Reps${number(j?'rr':'lr',e.low,0,999,1,'disabled')}</label></div>`).join('')}</div>
+    <div id="side-entry" hidden>${['Left','Right'].map((side,j)=>`<div class="fields"><label>${side} ${unit()}${number(side.toLowerCase(),'',0,displayLoad(2000),.01,'disabled')}</label><label>Reps${number(j?'rr':'lr',e.low,0,999,1,'disabled')}</label></div>`).join('')}</div>
     <p class="hint">Skipped sets and drop sets do not set progression targets. Failed sets count as misses. For separate sides, targets use the lower load and reps. Volume counts both sides.</p></details>`;
 }
 function bindMethods() {
@@ -51,9 +51,9 @@ function bindMethods() {
 }
 function storeLiveSet(e,data) {
   const kind=data.get('method'),k=detailId(e),n=draftSets(state,e,week()).length;
-  let kg=+data.get('kg'),reps=+data.get('reps'),method=kind?{kind}:null;
+  let kg=inputLoad(+data.get('kg')),reps=+data.get('reps'),method=kind?{kind}:null;
   if(kind==='sides'){
-    for(const key of ['left','right','lr','rr'])method[key]=+data.get(key);
+    for(const key of ['left','right','lr','rr'])method[key]=key.length>2?inputLoad(+data.get(key)):+data.get(key);
     kg=Math.min(method.left,method.right);reps=Math.min(method.lr,method.rr);
   }
   if(!checkLoad(e,kind==='sides'?[method.left,method.right]:[kg]))return null;
@@ -75,7 +75,7 @@ function checkLoad(e,weights) {
 function editSpecial(r) {
   if(!r?.methods)return '';
   return `<details class="set-extra"><summary>Special set details</summary>${r.methods.map((m,i)=>m?`<label>Set ${i+1}<select name="method${i}">${['standard','skip','fail','amrap','drop','sides'].map(t=>'<option '+(t===m.kind?'selected':'')+'>'+t+'</option>').join('')}</select></label>
-    <div class="fields">${['left','lr','right','rr'].map((f,j)=>`<label>${['Left kg','L reps','Right kg','R reps'][j]}${number(f+i,m[f]??(j%2?r.reps[i]:r.weights[i]),0,j%2?999:2000,j%2?1:.01)}</label>`).join('')}</div>`:'').join('')}<p class="hint">Side fields apply only to left/right sets and override the single kg and reps values. Choose standard to use the regular values.</p></details>`;
+    <div class="fields">${['left','lr','right','rr'].map((f,j)=>`<label>${['Left '+unit(),'L reps','Right '+unit(),'R reps'][j]}${number(f+i,j%2?m[f]??r.reps[i]:displayLoad(m[f]??r.weights[i]),0,j%2?999:displayLoad(2000),j%2?1:.01)}</label>`).join('')}</div>`:'').join('')}<p class="hint">Side fields apply only to left/right sets and override the single weight and reps values. Choose standard to use the regular values.</p></details>`;
 }
 function updateMethods(r,data) {
   if(!r.methods)return;
@@ -84,7 +84,7 @@ function updateMethods(r,data) {
     const kind=data.get('method'+i)||m.kind;
     if(kind==='standard')return null;
     if(kind==='sides'){
-      const x={kind};for(const f of ['left','lr','right','rr']) x[f]=+data.get(f+i);
+      const x={kind};for(const f of ['left','lr','right','rr']) x[f]=f.length>2?inputLoad(+data.get(f+i)):+data.get(f+i);
       r.weights[i]=Math.min(x.left,x.right);r.reps[i]=Math.min(x.lr,x.rr);return x;
     }
     if(kind==='skip')r.weights[i]=0;

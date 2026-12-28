@@ -75,20 +75,21 @@ function train(index) {
   if(!e || records(state,e.id,week()).current) return recap();
   const {previous}=records(state,e.id,week());
   if(prefs.later?.[clockId()]?.includes(e.id)) {prefs.later[clockId()]=prefs.later[clockId()].filter(id=>id!==e.id);storePrefs();}
-  const target=targetFor(e,previous);
+  const prescription=targetFor(e,previous);
   const saved=draftSets(state,e,week());
   const n=saved.length;
+  const target=prescription?.parts?.[n]??prescription;
   const final=n+1===e.sets;
-  const kg=saved.at(-1)?.[0] ?? (target?.manual?null:target?.kg) ?? '';
+  const kg=(prescription?.parts||state.pendingMethods?.[detailId(e)]?.at(-1)?.kind==='skip'?null:saved.at(-1)?.[0]) ?? (target?.manual?null:target?.kg) ?? '';
   const reps=prefs.returnMode?.[clockId()]&&saved.length?(saved.at(-1)[1]||e.low):target?.reps ?? (saved.at(-1)?.[1] || e.low);
-  modal(e.name,`${liveTop(e,index)}
+  modal(e.name,`${liveTop(e,index)}${liveProgress(e,index,saved,target)}
     ${exerciseTools(e,true)}${exerciseHint(e)}
     ${milestoneLabel(e)}
     <div class="setheading"><h3>Set ${n+1} of ${e.sets}</h3><div class="set-dots" aria-hidden="true">${Array.from({length:e.sets},(_,j)=>'<i class="'+(j<n?'finished':j===n?'active':'')+'"></i>').join('')}</div></div>
-    ${target?`<p class="live-target">Target · ${weightText(target.kg)} × ${target.reps} reps${target.manual?" · check equipment":""}</p>`:''}
-    <div class="live-inputs">${stepInput('kg','Weight (kg)',kg,2000,gearFor(e)?.step||e.step)}${stepInput('reps',e.name==='Dumbbell Lunges'?'Reps per leg':'Reps',reps,999,1)}</div>
+    ${target?`<p class="live-target">Target · ${target.assisted?displayLoad(target.kg)+' '+unit()+' assistance':weightText(target.kg)} × ${target.reps} reps${target.manual?" · check equipment":""}</p>`:''}
+    <div class="live-inputs">${stepInput('kg',(loadRule(e,week()).mode==='assisted'?'Assistance':'Weight')+' ('+unit()+')',displayLoad(kg),displayLoad(2000),displayLoad(gearFor(e)?.step||e.step))}${stepInput('reps',e.name==='Dumbbell Lunges'?'Reps per leg':'Reps',reps,999,1)}</div>
     ${setControls(e,index)}${quickReps('live')}
-    <p class="hint">Use 0 reps for a missed set. Enter added kg for bodyweight lifts, or kg per hand for dumbbells.</p>
+    <p class="hint">Use 0 reps for a missed set. Enter added weight for bodyweight lifts, or weight per hand for dumbbells.</p>
     ${final?rirControl():''}
     ${final?'<label class="checkbox"><input type="checkbox" name="hold"> Repeat instead of increasing next week</label>':''}
     <div class="live-save">${submit(icon('check',19)+(final?'Save final set':'Save set '+(n+1)))}
@@ -100,6 +101,7 @@ function train(index) {
     </div>`:''}
     ${previous?`<p class="hint">Last time · ${summary(previous)}</p>`:''}
   `,data=>{
+    const effort=data.get('method')==='sides'?Math.min(+data.get('lr'),+data.get('rr')):+data.get('reps');
     const finished=storeLiveSet(e,data);if(finished==null)return;
     forgetForm();
     if(finished) {recordRir(e,data);afterLift(e,false);}
@@ -107,12 +109,12 @@ function train(index) {
     const j=partnerIndex(e);
     const partnerOpen=j>=0 && !prefs.later?.[clockId()]?.includes(session()[j].id) && !records(state,session()[j].id,week()).current;
     if(partnerOpen && draftSets(state,session()[j],week()).length<n+1) skipRest();
-    else if(!finished || nextExercise()>=0) trackRest(e); else skipRest();
+    else if(!finished || nextExercise()>=0) trackRest(e,prefs.smartRest&&data.get('method')!=='skip'&&(effort<(target?.reps??e.low)||data.get('method')==='fail')?30:0); else skipRest();
     if(partnerOpen) return train(j);
     if(finished) liftComplete(index);
     else train(index);
   });
-  bindMethods();rememberForm('set-'+detailId(e)+'-'+n);
+  bindMethods();rememberForm('set-'+(prefs.pounds?'lb-':'')+detailId(e)+'-'+n);bindLive(e,index,saved);
   dialog.classList.toggle('one-hand',!!prefs.oneHand);
   dialog.classList.toggle('immersive',!!prefs.full);
   $('#auto-rest').onchange=event=>setLiftRest(e,event.target.value);
@@ -142,7 +144,7 @@ function liftComplete(index) {
     ${milestoneLabel(e,true)}
     <h3 class="spaced">${esc(e.name)}</h3><p>${summary(result)}</p>
     <h3>How did it feel?</h3>${ratingRow(e,index,true)}
-    <p class="tip">Week ${week()+1} · ${weightText(target.kg)} · ${e.sets} × ${target.reps} reps</p>
+    <p class="tip">Week ${week()+1} · ${targetText(e,target)}</p>
     ${next<0?btn('recap','Workout summary','primary wide'):btn('train:'+next,'Next · '+esc(exercises[next].name),'primary wide')}
     ${btn('log:'+index,'Edit saved lift','secondary wide')}`);
   tick();

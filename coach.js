@@ -24,7 +24,7 @@ function rateLift(e,i,j) {
   if(dialog.open) liftComplete(i);
   else {
     const t=targetFor(e,r,week()+1);
-    toast('Next · '+weightText(t.kg)+' × '+t.reps+' · '+t.why);
+    toast('Next · '+targetText(e,t)+' · '+t.why);
   }
 }
 function gymProfile() { return prefs.profiles.find(g=>g.key===prefs.gym); }
@@ -34,7 +34,7 @@ function gearWeight(gear,kg) {
   const {min,max,step}=gear;
   return round(min+Math.max(0,Math.floor((Math.min(kg,max)-min+.000001)/step))*step);
 }
-function targetFor(ex,r,w=week()) {
+function basicTarget(ex,r,w=week()) {
   const original=r;
   if(r?.methods)r=workingResult(r)||workingResult(records(state,ex.id,r.week).previous);
   if(!r&&ex.from&&ex.startKg!=null){
@@ -123,7 +123,9 @@ function exerciseHint(e) {
 }
 function warmup(e) {
   const r=records(state,e.id,week());
-  const kg=$('#live-kg')?.value || $('#same input')?.value || r.current?.weights[0] || targetFor(e,r.previous)?.kg || '';
+  if(loadRule(e,week()).mode==='assisted')return helper('Warm-up','<p>Percentage warm-ups are disabled for assistance. A smaller counterweight increases the effort.</p>');
+  const entered=$('#live-kg')?.value || $('#same input')?.value;
+  const kg=entered?inputLoad(+entered): r.current?.weights[0] || targetFor(e,r.previous)?.kg || '';
   const sheet=helper('Warm-up · '+e.name,`
     <label>Working weight (kg)${number('working',kg,0,2000,.01,'id="working"')}</label>
     <div id="ramp" aria-live="polite"></div>

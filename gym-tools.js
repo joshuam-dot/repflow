@@ -130,7 +130,7 @@ function showDemo(e) {
   const guide=directory+(slug||'exercise-directory')+'/';
   const video=slug && tutorials[slug];
   const sheet=helper(e.name,`
-    <div id="motion" class="motion">${video?'Loading demonstration…':slug?'Use the exercise guide below for a demonstration.':'No matching demo for this custom lift.'}</div>
+    <p class="tip"><b>Offline guide</b><br>${esc(offlineCue(e))}</p><div id="motion" class="motion">${video?'Loading demonstration…':slug?'Use the exercise guide below for a demonstration.':'No matching demo for this custom lift.'}</div>
     ${video?`<a class="watch primary wide" href="https://www.youtube.com/watch?v=${video}" target="_blank" rel="noopener noreferrer">${icon('play',17)} Watch video on YouTube</a>`:''}
     ${musclePanel(e.muscle)}<a class="watch secondary wide" href="${guide}" target="_blank" rel="noopener noreferrer">${icon('book-open',16)} StrengthLog ${slug?'exercise guide':'exercise directory'}</a>
     <p class="hint">Demos need internet. If the player is unavailable, use the direct link. Your workout stays open while you watch.</p>`);
@@ -160,7 +160,7 @@ function showPlates(e) {
   } catch {}
   const lifts=e && records(state,e.id,week());
   const input=dialog.open && ($('#live-kg')||$('#same:not([hidden]) input'));
-  const weight=input?.value || lifts?.current?.weights[0] || (e && targetFor(e,lifts.previous)?.kg) || '';
+  const weight=input?.value?inputLoad(+input.value): lifts?.current?.weights[0] || (e && targetFor(e,lifts.previous)?.kg) || '';
   const sheet=helper('Plate calculator',`
     <div class="plate-inputs">
       <label>Total weight (kg)${number('total',weight,0,2000,.01,'placeholder="Target"')}</label>
@@ -191,7 +191,7 @@ function showPlates(e) {
       </div>`;
     }).join('');
     output.querySelectorAll('button').forEach(b=>b.onclick=()=>{
-      input.value=b.dataset.action.split(':')[1];
+      input.value=displayLoad(+b.dataset.action.split(':')[1]);
       input.dispatchEvent(new Event('input',{bubbles:true}));sheet.close();
     });
   }
@@ -200,14 +200,14 @@ function showPlates(e) {
   draw();
 }
 function recordMessage(e,editing) {
-  if(editing) return '';
+  if(editing||records(state,e.id,week()).current?.loadMode) return '';
   const result=liftMilestones(state.history,e.id,week());
   if(!result.record) return '';
   return 'New personal best · '+weightText(result.best.kg)+' × '+result.best.reps+' reps';
 }
 function milestoneLabel(e,detail=false) {
   const result=liftMilestones(state.history,e.id,week());
-  if(result.record) return `<div class="award">${icon('trophy',16)}${detail?recordMessage(e):'Personal best'}</div>`;
+  if(result.record&&!records(state,e.id,week()).current?.loadMode) return `<div class="award">${icon('trophy',16)}${detail?recordMessage(e):'Personal best'}</div>`;
   if(!result.plateau) return '';
   return `<div class="stalled">${icon('activity',16)}Possible plateau · 3 weeks</div>`+
     (detail?`<p class="hint">Your load, total reps and rep range have stayed the same for three consecutive workouts. Review your weight step and past sets. Your targets haven’t been changed by this flag.</p>`:'');

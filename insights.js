@@ -3,8 +3,8 @@
 let viewedWeek=0,heatOffset=0;
 const fmtKg=n=>round(n).toLocaleString('en-GB')+' kg';
 const latestWeek=()=>state.history.reduce((w,r)=>r.split===split()?Math.max(w,r.week):w,0);
-const estimate=r=>Math.max(0,...r.reps.map((n,i)=>n>0&&n<=10?round(r.weights[i]*(n===1?1:1+n/30)):0));
-const tonnage=r=>r.reps.reduce((s,n,i)=>{const m=r.methods?.[i];return s+(m?.kind==='sides'?m.left*m.lr+m.right*m.rr:n*r.weights[i]);},0);
+const estimate=r=>r.loadMode?0:Math.max(0,...r.reps.map((n,i)=>n>0&&n<=10?round(r.weights[i]*(n===1?1:1+n/30)):0));
+const tonnage=r=>r.loadMode?0:r.reps.reduce((s,n,i)=>{const m=r.methods?.[i];return s+(m?.kind==='sides'?m.left*m.lr+m.right*m.rr:n*r.weights[i]);},0);
 const percent=n=>(n>0?'+':'')+round(n*100)+'%';
 function weeklyData(w) {
   const rows=state.history.filter(r=>r.split===split()&&r.week===w);
@@ -145,7 +145,7 @@ function insightsPage() {
   const report=weeklyData(viewedWeek);
   return `<div class="sectiontitle"><h1>Insights</h1>${switches()}</div>
     <div class="analysis-links">${btn("weekly-coach",icon("zap",16)+"Weekly review","toolbtn")}${btn("muscle:0",icon("activity",16)+"Training analysis","toolbtn")}${btn("year",icon("calendar-days",16)+"Year view","toolbtn")}${btn("transformation",icon("chart-no-axes-combined",16)+"Transformation","toolbtn")}</div>
-    ${analysisLinks()}<div class="insight-grid"><div>${reportPanel(viewedWeek,report)}${goalPanel()}${comparePanel()}</div>
+    <div class="analysis-links">${btn("growth","Muscle dashboard","toolbtn")}${btn("journey","My journey","toolbtn")}${btn("history-search","Search & notebook","toolbtn")}</div>${analysisLinks()}<div class="insight-grid"><div>${reportPanel(viewedWeek,report)}${goalPanel()}${comparePanel()}</div>
     <div>${volumePanel(report.volume)}${musclePanel()}</div>
     <div><section class="panel journal"><h2>Body journal</h2><p>Measurements and progress photos stay on this device.</p>${btn('journal',icon('book-open',16)+'Open journal','secondary wide')}</section>${heatPanel()}</div></div>`;
 }

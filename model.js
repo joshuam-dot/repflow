@@ -101,7 +101,12 @@ function workout(state, day, week) {
     const step=choice && /Dumbbell|Rope|Curl|Lateral Raise|Pull-Up/.test(name)?1:base.step;
     const main = {...base, name, choices, usual, step, slot, id: slot + '-' + choice};
     const extras = state.accessories.filter(a => a.slot === slot && a.from <= week && (!a.until || week < a.until));
-    return [main, ...extras].map(e => ({...e, step: state.steps[e.id] ?? e.step}));
+    return [main, ...extras].flatMap(e=>{
+      const change=state.revisions?.filter(x=>x.id===e.id&&x.w<=week).sort((a,b)=>b.w-a.w)[0];
+      const logged=state.history.find(h=>h.id===e.id&&h.week===week);
+      if(change&&week<change.w+change.pause&&!logged&&!state.drafts?.[e.id+'@'+week])return [];
+      return [{...e,...(change?{low:change.low,high:change.high}:{}),sets:logged?.weights.length??change?.sets??e.sets,step:change?.step??state.steps[e.id]??e.step}];
+    });
   });
 }
 function workingResult(r) {
@@ -112,9 +117,10 @@ function workingResult(r) {
 function records(state, id, week) {
   let previous, current;
   for (const entry of state.history) {
-    if (entry.id !== id) continue;
-    if (entry.week === week) current = entry;
-    if (entry.week < week && (!entry.methods || workingResult(entry)) && (!previous || entry.week > previous.week)) previous = entry;
+    if(entry.id!==id&&(!state.links?.[id]||state.links[entry.id]!==state.links[id]))continue;
+    if(entry.id===id&&entry.week===week)current=entry;
+    const earlier=entry.week<week||entry.week===week&&entry.day<Number(id[2]);
+    if(earlier&&workingResult(entry)&&(!previous||entry.week>previous.week||entry.week===previous.week&&entry.day>previous.day))previous=entry;
   }
   return {previous, current};
 }
@@ -124,6 +130,8 @@ function logResult(state, ex, day, week, weights, reps, hold = false) {
   if (ex.choices?.length > 1 && state.swaps?.[ex.slot+'@'+week]==null) state.choices[ex.slot+'@'+week] = ex.choices.indexOf(ex.name);
   const entry = {id: ex.id, name: ex.name, muscle: ex.muscle, day, week, split: state.split, weights, reps, hold, time: Date.now()};
   const pos = state.history.findIndex(r => r.id === ex.id && r.week === week);
+  if(pos<0&&typeof loadRule==='function' && loadRule(ex,week).mode==='assisted')entry.loadMode='assisted';
+  if(pos>=0&&state.history[pos].loadMode)entry.loadMode=state.history[pos].loadMode;
   if (pos < 0) state.history.push(entry);
   else state.history[pos] = entry;
 }
@@ -157,7 +165,7 @@ function trainingStats(rows) {
     const point=weeks.get(row.week) || {week:row.week,sets:0,kg:0,reps:0};
     row.reps.forEach((count,i)=>{
       if (!count) return;
-      const kg=row.weights[i];
+      const kg=row.loadMode==='assisted'?0:row.weights[i];
       sets++; reps+=count;
       point.sets++;
       point.kg=Math.max(point.kg,kg);
@@ -199,7 +207,7 @@ function liftMilestones(history,id,week) {
   const current=logs.at(-1);
   const best=trainingStats(current?[current]:[]).best;
   const prior=trainingStats(logs.slice(0,-1)).best;
-  const record=!!(current?.week===week && best && prior &&
+  const record=!!(!current?.loadMode&&current?.week===week && best && prior &&
     (best.kg>prior.kg || (best.kg===prior.kg&&best.reps>prior.reps)));
   const recent=logs.slice(-3);
   const flat=recent.length===3 && recent.every((r,i)=>

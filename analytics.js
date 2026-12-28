@@ -1,7 +1,7 @@
 'use strict';
 
 const dayOf=r=>dateKey(new Date(r.time));
-const topWeight=r=>Math.max(0,...r.weights.map((v,i)=>r.reps[i]?v:0));
+const topWeight=r=>r.loadMode?0:Math.max(0,...r.weights.map((v,i)=>r.reps[i]?v:0));
 const monthKey=(offset=0)=>{const d=new Date();return dateKey(new Date(d.getFullYear(),d.getMonth()+offset,1)).slice(0,7);};
 function monday(key) {return shiftDate(key,-((localDay(key).getDay()+6)%7));}
 function liftAdvice(e) {
@@ -37,6 +37,7 @@ function activityStats(offset=0) {
     const id=r.day+'@'+r.week;
     if(!bySession.has(id)) bySession.set(id,[]);
     bySession.get(id).push(r);
+    if(r.loadMode)continue;
     const best=trainingStats([r]).best,prior=bests.get(r.id);
     if(!prior||best.kg>prior.kg||best.kg===prior.kg&&best.reps>prior.reps) {
       if(prior) prs.push({r,best});

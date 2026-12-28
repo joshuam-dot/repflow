@@ -4,7 +4,7 @@ const swatches=['#ff6935','#67d2a1','#65bbff','#c49aff','#f5d05a','#ff82aa'];
 function pulse(){if(prefs.haptics)navigator.vibrate?.(32);}
 function applyLook(){
   const root=document.documentElement;
-  root.style.setProperty('--orange',swatches.includes(prefs.accent)?prefs.accent:swatches[0]);
+  root.style.setProperty('--orange',[...swatches,...awardColours].includes(prefs.accent)?prefs.accent:swatches[0]);
   for(const k of ['oled','compact','motion'])root.classList.toggle('studio-'+k,k==='motion'?prefs.motion!==false:!!prefs[k]);
 }
 function profilePanel(){

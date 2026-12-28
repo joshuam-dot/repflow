@@ -142,7 +142,7 @@ function transferCentre(){
 function encryptedFile(restore) {
   if(!crypto.subtle)return modal('Encryption unavailable','<p>Open Repflow in a secure browser.</p>');
   modal(restore?'Verify encrypted file':'Encrypted backup',`${restore?'<label>Repflow file<input type="file" name="bundle" required></label>':`<p>Includes both workout programs and saved sets. Choose any additional private records.</p>
-    ${[['nutrition','Food, check-ins and pantry'],['measurements','Body measurements'],['settings','Coaching, appearance, notes and library']].map(([k,t])=>`<label class="checkbox"><input type="checkbox" name="${k}">${t}</label>`).join('')}`}
+    ${[['nutrition','Food, check-ins and pantry'],['measurements','Body measurements'],['settings','Coaching, activity, journal, appearance and library']].map(([k,t])=>`<label class="checkbox"><input type="checkbox" name="${k}">${t}</label>`).join('')}`}
     <label>Passphrase<input type="password" name="secret" required autocomplete="off" minlength="12"></label>
     ${restore?'':'<label>Repeat passphrase<input type="password" name="again" required autocomplete="off"></label><p>Use at least 12 characters. Save the passphrase separately. It cannot be recovered.</p>'}
     ${submit(restore?'Verify without restoring':'Encrypt and download')}`,async data=>{
@@ -158,7 +158,7 @@ function encryptedFile(restore) {
         const sealed=await sealData(pack,secret);
         await unseal(sealed,secret);
         if(!form.isConnected||!dialog.open)return;
-        downloadBlob(new Blob([sealed],{type:'application/octet-stream'}),'repflow-'+dateKey()+'.rfbackup');
+        downloadBlob(new Blob([sealed],{type:'application/octet-stream'}),'repflow-'+dateKey()+'.rfbackup');prefs.lastExport=dateKey();storePrefs();
         dialog.close();toast('Encrypted file verified and downloaded');
       }else{
         const restored=await unseal(await data.get('bundle').text(),secret);
@@ -193,5 +193,5 @@ async function restoreBundle(data) {
     for(const k of Object.keys(dest))delete dest[k];
     Object.assign(dest,source);
   }
-  filter='';viewedWeek=0;page='workout';save('Verified backup restored');
+  filter='';viewedWeek=0;page='workout';save('Verified backup restored');refreshMass();
 }

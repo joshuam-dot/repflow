@@ -4,7 +4,8 @@
 function queueIndices(list=session()) {
   const ids=prefs.queue?.[clockId()]||[];
   const rank=i=>{const n=ids.indexOf(list[i].id);return n<0?ids.length+i:n;};
-  return list.map((_,i)=>i).sort((a,b)=>rank(a)-rank(b));
+  const busy=i=>Number(prefs.later?.[clockId()]?.includes(list[i].id)||false);
+  return list.map((_,i)=>i).sort((a,b)=>busy(a)-busy(b)||rank(a)-rank(b));
 }
 function queueEditor() {
   const list=session(),order=queueIndices(list);
@@ -81,8 +82,8 @@ function setLiftRest(e,value) {
   storePrefs();
   if(value==='0') skipRest();
 }
-function trackRest(e) {
-  const s=restSeconds(e);
+function trackRest(e,extra=0) {
+  const base=restSeconds(e),s=base?base+extra:0;
   if(!s) return skipRest();
   remaining=s;timerUsed=true;deadline=Date.now()+s*1000;
   rememberTimer();tick();
@@ -154,7 +155,7 @@ function reviewDay() {
     ${queueIndices().map(i=>{
       const e=session()[i],{previous,current}=records(state,e.id,week()),t=targetFor(e,previous),advice=liftAdvice(e);
       return `<div class="plan-item"><b>${esc(e.name)}</b><p>Last · ${previous?summary(previous):'No earlier log'}</p>
-        <strong>${current?'Logged · '+summary(current):t?'Target · '+weightText(t.kg)+' × '+t.reps+(t.manual?' · check equipment':''):'Set starting weight · '+range(e)+' reps'}</strong>
+        <strong>${current?'Logged · '+summary(current):t?'Target · '+targetText(e,t)+(t.manual?' · check equipment':''):'Set starting weight · '+range(e)+' reps'}</strong>
         ${!current&&t?'<p class="hint">'+odds(e,t,week())+'</p>':''}
         ${advice?'<p class="tip">'+esc(advice)+'</p>':''}</div>`;
     }).join('')}

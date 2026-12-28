@@ -18,7 +18,7 @@ async function journalStore(name,method,...args) {
   return new Promise((resolve,reject)=>{
     const tx=db.transaction(name,method.startsWith('get')?'readonly':'readwrite');
     const request=tx.objectStore(name)[method](...args);
-    tx.oncomplete=()=>resolve(request.result);
+    tx.oncomplete=()=>{resolve(request.result);if(name==='measurements'&&!method.startsWith('get'))refreshMass();};
     tx.onabort=()=>reject(tx.error);
   });
 }

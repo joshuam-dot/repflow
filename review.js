@@ -21,7 +21,7 @@ function learnedStep(e,w){
   return wins[0]?.gain;
 }
 function odds(e,t,w){
-  if(!t||t.manual)return '';
+  if(!t||t.manual||t.assisted||t.parts)return '';
   const list=recentLoads(e.id,w).filter(r=>Math.abs(Math.min(...r.weights)-t.kg)<=e.step&&r.weights.length===e.sets).slice(-10);
   const hits=list.filter(r=>Math.min(...r.reps)>=t.reps).length;
   return list.length>=3?'Similar loads · '+hits+'/'+list.length+' reached these reps ('+Math.round(hits*100/list.length)+'% historical hit rate)':'Need three comparable logs for a hit rate.';
@@ -89,7 +89,7 @@ function weeklyReview(w=latestWeek()||week()){
     <details><summary>Recovery patterns · all logged days</summary>${correlations()}<p class="hint">Average change in matched lift estimates grouped by your median. Associations can reflect exercise selection or incomplete food logs. They do not show cause.</p></details>
     <h3 class="spaced">Week ${w+1} suggestions</h3>
     <p class="hint">Only unstarted exercises can change. Rest changes apply for this workout week. Program targets update automatically.</p>
-    ${options.map(({e,t,change,label,d},j)=>`<div class="plan-item"><b>${esc(e.name)} · D${d+1}</b><p>Current plan · ${t.manual?'Check load':weightText(t.kg)+' × '+t.reps}</p>
+    ${options.map(({e,t,change,label,d},j)=>`<div class="plan-item"><b>${esc(e.name)} · D${d+1}</b><p>Current plan · ${t.manual?'Check load':targetText(e,t)}</p>
     ${change==='default'?'<p>'+label+'</p>':`<label class="checkbox"><input type="checkbox" name="pick" value="${j}">${label}</label>`}
     <p class="hint">${odds(e,t,w+1)}</p></div>`).join('')||'<p>Log a working lift to preview your next week.</p>'}
     ${options.some(o=>o.change!=='default')?submit('Apply selected')+btn('apply-all','Apply all suggestions','secondary wide'):''}

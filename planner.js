@@ -10,7 +10,7 @@ function advanceDate(item) {
   const last=item.d===split()-1;
   const d=last?0:item.d+1;
   const gap=calendar[split()].indexOf(d)-calendar[split()].indexOf(item.d)+(last?7:0);
-  return {d,w:item.w+Number(last),date:shiftDate(item.date,gap)};
+  return {d,w:item.w+Number(last),date:availableDate(shiftDate(item.date,gap))};
 }
 function scheduledNext(today=dateKey()) {
   const plan=prefs.dates[split()];
@@ -26,7 +26,8 @@ function scheduledNext(today=dateKey()) {
     item=advanceDate(item);
   }
   item.missed=item.date<today;
-  if(item.missed) item.date=today;
+  item.date=availableDate(item.missed?today:item.date);
+  if(item.date>today)item.missed=false;
   return item;
 }
 function reminderStrip() {
