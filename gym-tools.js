@@ -26,7 +26,7 @@ function clockFormat(ms) {
 function startClock() {
   if(isRunning()) return;
   clockRun={id:clockId(),start:Date.now()};
-  writeClock();updateClocks();
+  writeClock();updateClocks();wakeScreen();
 }
 function checkpointClock() {
   if(!isRunning()) return;
@@ -37,7 +37,7 @@ function checkpointClock() {
 }
 function stopClock() {
   checkpointClock();
-  clockRun=null;writeClock();updateClocks();
+  clockRun=null;writeClock();updateClocks();wakeScreen();
 }
 function clockButton(compact=false) {
   return btn('session-clock',icon('clock-3',16)+'<span data-elapsed data-compact="'+compact+'">'+clockText(compact)+'</span>','toolbtn session-time','Workout duration');
@@ -95,6 +95,7 @@ function exerciseTools(e,live=false) {
   const free=e.choices?.length>1 && !records(state,e.id,week()).current && !draftSets(state,e,week()).length;
   return `<div class="exercise-tools">
     ${live?clockButton(true):''}
+    ${btn('warmup:'+index,'Warm-up','toolbtn','Calculate warm-up')}
     ${btn('demo:'+index,icon('play',15)+'Demo','toolbtn','Exercise demonstration')}
     ${btn('plates:'+index,icon('weight',15)+'Plates','toolbtn','Plate calculator')}
     ${free?btn('swap:'+index,icon('repeat-2',15)+'Swap','toolbtn','Swap exercise'):''}
@@ -159,7 +160,7 @@ function showPlates(e) {
   } catch {}
   const lifts=e && records(state,e.id,week());
   const input=dialog.open && ($('#live-kg')||$('#same:not([hidden]) input'));
-  const weight=input?.value || lifts?.current?.weights[0] || (e && recommendation(e,lifts.previous)?.kg) || '';
+  const weight=input?.value || lifts?.current?.weights[0] || (e && targetFor(e,lifts.previous)?.kg) || '';
   const sheet=helper('Plate calculator',`
     <div class="plate-inputs">
       <label>Total weight (kg)${number('total',weight,0,2000,.01,'placeholder="Target"')}</label>

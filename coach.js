@@ -1,0 +1,189 @@
+'use strict';
+
+// Device preferences never enter the workout backup.
+const coachKey='repflow.coach.v1';
+const prefs={awake:false,sound:false,buzz:true,adaptive:false,profiles:[],gym:'',notes:{},dates:{},limits:{}};
+try { Object.assign(prefs,JSON.parse(localStorage.getItem(coachKey))); } catch {}
+function storePrefs() {
+  try { localStorage.setItem(coachKey,JSON.stringify(prefs));return true; }
+  catch { toast('Device settings could not be saved');return false; }
+}
+const ratings=['Easy','Perfect','Difficult','Failed'];
+function ratingRow(e,index,live=false) {
+  const r=records(state,e.id,week()).current;
+  if(!r) return '';
+  return `<div class="rating ${live?'live-rate':''}" role="group" aria-label="Rate ${esc(e.name)}">${ratings.map((v,j)=>
+    btn('rate:'+index+':'+j, v, r.rating===v?'chosen':'', v+' · '+e.name)).join('')}</div>`;
+}
+function rateLift(e,i,j) {
+  const r=records(state,e.id,week()).current;
+  if(!r || !ratings[j]) return;
+  if(r.rating===ratings[j]) delete r.rating;
+  else r.rating=ratings[j];
+  persistTraining();render();
+  if(dialog.open) liftComplete(i);
+  else {
+    const t=targetFor(e,r);
+    toast('Next · '+weightText(t.kg)+' × '+t.reps+' · '+t.why);
+  }
+}
+function gymProfile() { return prefs.profiles.find(g=>g.key===prefs.gym); }
+function gearFor(e) { return gymProfile()?.gear[e.id]; }
+function gearWeight(gear,kg) {
+  if(!gear || kg===0) return kg;
+  const {min,max,step}=gear;
+  return round(min+Math.max(0,Math.floor((Math.min(kg,max)-min+.000001)/step))*step);
+}
+function targetFor(ex,r) {
+  const gear=gearFor(ex);
+  const e=gear?{...ex,step:gear.step}:ex;
+  const t=recommendation(e,r);
+  if(!t) return null;
+  const kg=Math.min(...r.weights),reps=Math.min(...r.reps);
+  const valid=r.weights.every(w=>w===kg)&&reps>=e.low;
+  if(prefs.adaptive && valid && !r.hold) {
+    if(r.rating==='Difficult') Object.assign(t,{kg,reps:Math.min(e.high,reps),why:'Difficult • repeat this effort'});
+    if(r.rating==='Failed') Object.assign(t,{kg:round(Math.max(0,kg-e.step)),reps:e.low,why:'Failed • ease back one step'});
+    if(r.rating==='Easy' && reps<e.high) Object.assign(t,{reps:Math.min(e.high,reps+2),why:'Easy • build up to two reps'});
+  }
+  if(t.kg>2000) Object.assign(t,{kg,reps:Math.min(reps,e.high),why:'Log limit • repeat this effort'});
+  if(gear && (t.kg>0 || (kg>0 && gear.min>0))) {
+    const load=t.kg===0?gear.min:gearWeight(gear,t.kg);
+    if(load>t.kg+.001 || (load===0 && kg>0)) {
+      // A minimum above the safe recommendation needs a manual decision.
+      t.manual=true;
+      t.why='No suitable equipment step • log actual load';
+    } else if(load!==t.kg) {
+      t.kg=load;
+      if(load===kg && valid) t.reps=Math.min(reps,e.high);
+      t.why='Adjusted to available equipment';
+    }
+  }
+  return t;
+}
+function partnerIndex(e) {
+  return session().findIndex(other=>other.id===state.pairs?.[e.id]);
+}
+function pairExercises(e,id) {
+  const pairs=state.pairs??={};
+  for(const key of [e.id,id]) { delete pairs[pairs[key]];delete pairs[key]; }
+  if(id) {pairs[e.id]=id;pairs[id]=e.id;}
+  if(!Object.keys(pairs).length) delete state.pairs;
+}
+function coachFields(e) {
+  const g=gymProfile(),gear=gearFor(e);
+  return `<label>Exercise note · this device<input maxlength="240" name="note" value="${esc(prefs.notes[e.id]||'')}" placeholder="Seat 4, medium grip…"></label>
+    <label>Superset with<select name="pair"><option value="">No superset</option>${session().filter(x=>x.id!==e.id).map(x=>`<option value="${x.id}" ${state.pairs?.[e.id]===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
+    <p class="hint">Start workout to alternate sets. Choosing a new partner replaces previous pairings for both lifts.</p>
+    <label>Strength goal (kg)<input type="number" inputmode="decimal" min="0.01" max="2000" step=".01" name="goal" placeholder="Optional" value="${state.goals?.[e.id]??''}"></label>
+    ${g?`<label class="checkbox"><input type="checkbox" name="gear" ${gear?'checked':''}> Match equipment at ${esc(g.name)}</label>
+      <div class="fields"><label>Min kg${number('gmin',gear?.min??0,0,2000,.01)}</label><label>Step kg${number('gstep',gear?.step??e.step,.01,2000,.01)}</label><label>Max kg${number('gmax',gear?.max??200,0,2000,.01)}</label></div>`:'<p class="hint">Add a gym under Settings → Coaching to limit targets to its available weights.</p>'}`;
+}
+function setGoal(id,value) {
+  if(value) (state.goals??={})[id]=+value;
+  else if(state.goals) delete state.goals[id];
+}
+function saveCoachFields(e,data) {
+  const g=gymProfile();
+  if(g && data.has('gear')) {
+    const min=+data.get('gmin'),max=+data.get('gmax'),step=+data.get('gstep');
+    if(max<min || max===0) { $('#error').textContent='Check minimum and maximum kg.';return false; }
+    g.gear[e.id]={min,max,step};
+  } else if(g) delete g.gear[e.id];
+  prefs.notes[e.id]=data.get('note').trim();
+  storePrefs();
+  setGoal(e.id,data.get('goal'));
+  if(data.get('pair') || partnerIndex(e)>=0) pairExercises(e,data.get('pair'));
+  return true;
+}
+function exerciseHint(e) {
+  const other=session()[partnerIndex(e)];
+  return (other?`<div class="superset">Superset · ${esc(other.name)}</div>`:'')+
+    (prefs.notes[e.id]?`<div class="lift-note">${esc(prefs.notes[e.id])}</div>`:'');
+}
+function warmup(e) {
+  const r=records(state,e.id,week());
+  const kg=$('#live-kg')?.value || $('#same input')?.value || r.current?.weights[0] || targetFor(e,r.previous)?.kg || '';
+  const sheet=helper('Warm-up · '+e.name,`
+    <label>Working weight (kg)${number('working',kg,0,2000,.01,'id="working"')}</label>
+    <div id="ramp" aria-live="polite"></div>
+    <p class="hint">Optional examples at 40%, 60% and 80%, rounded down to available steps. Adjust for your bar and equipment. Warm-ups stay out of your working sets.</p>
+    ${btn('helper-close','Back to exercise','primary wide')}`);
+  const input=sheet.querySelector('input');
+  function update() {
+    const gear=gearFor(e),step=gear?.step||e.step;
+    const used=new Set();
+    const rows=[.4,.6,.8].map((ratio,i)=>{
+      const kg=gearWeight(gear||{min:0,max:2000,step},+input.value*ratio);
+      if(!kg || kg>=+input.value || used.has(kg)) return '';
+      used.add(kg);
+      return `<div class="target"><span>Warm-up ${used.size}</span><strong>${kg} kg × ${[8,5,3][i]} reps</strong></div>`;
+    }).join('');
+    $('#ramp').innerHTML=input.value && input.checkValidity()?rows||'<p>No lighter load available. Use an easy unloaded variation if appropriate.</p>':'<p>Enter a working weight to see the ramp.</p>';
+  }
+  input.oninput=update;update();
+}
+
+let audioCtx,screenLock,requestingLock=false;
+async function wakeScreen() {
+  const active=()=>prefs.awake && isRunning() && document.visibilityState==='visible';
+  if(!active()) { const old=screenLock;screenLock=null;await old?.release().catch(()=>{});return; }
+  if(!navigator.wakeLock || screenLock || requestingLock) return;
+  requestingLock=true;
+  try {
+    const lock=await navigator.wakeLock.request('screen');
+    screenLock=lock;
+    lock.addEventListener('release',()=>{if(screenLock===lock) screenLock=null;});
+    if(!active()) await wakeScreen();
+  } catch { toast('Screen wake unavailable. Check power saving.'); }
+  finally { requestingLock=false; }
+}
+document.addEventListener('visibilitychange',wakeScreen);
+function enableSound() {
+  if(!window.AudioContext) return;
+  try {audioCtx??=new AudioContext();if(audioCtx.state==='suspended') audioCtx.resume().catch(()=>{});}catch{}
+}
+document.addEventListener('click',()=>{if(prefs.sound) enableSound();},true);
+function alertRest(sound=prefs.sound,buzz=prefs.buzz) {
+  if(buzz) navigator.vibrate?.([170,100,170]);
+  if(sound && audioCtx) {
+    for(const [t,f] of [[0,740],[.22,988]]) {
+      const osc=audioCtx.createOscillator(),gain=audioCtx.createGain();
+      const start=audioCtx.currentTime+t;
+      osc.frequency.value=f;gain.gain.setValueAtTime(.15,start);gain.gain.exponentialRampToValueAtTime(.001,start+.21);
+      osc.connect(gain).connect(audioCtx.destination);osc.start(start);osc.stop(start+.22);
+    }
+  }
+}
+function coaching() {
+  const check=(key,title,available=true)=>`<label class="checkbox"><input type="checkbox" name="${key}" ${prefs[key]?'checked':''} ${available?'':'disabled'}> ${title}${available?'':' · unavailable here'}</label>`;
+  modal('Coaching & equipment',`
+    ${check('adaptive','Adapt targets to difficulty')}
+    <p class="hint">Easy adds up to two reps within the range. Perfect follows the guide. Difficult repeats the effort. Failed steps down. Actual misses, mixed loads and manual repeats keep their usual rules. Ratings are optional.</p>
+    <h3>During workouts</h3>
+    ${check('awake','Keep screen on while tracking time',!!navigator.wakeLock)}
+    ${check('sound','Rest completion chime',!!window.AudioContext)}
+    ${check('buzz','Vibrate at end of rest',!!navigator.vibrate)}
+    ${btn('test-alert','Test rest alert','secondary wide')}
+    <p class="hint">Keep Repflow visible. Phone settings can limit alerts and screen wake.</p>
+    <label>Equipment profile<select name="gym"><option value="">Default weight steps</option>${prefs.profiles.map(g=>`<option value="${g.key}" ${g.key===prefs.gym?'selected':''}>${esc(g.name)}</option>`).join('')}</select></label>
+    <label>Or create a gym<input name="newgym" maxlength="40" placeholder="Gym name"></label>
+    <p class="hint">Select a gym, then set the minimum, step and maximum in each exercise menu. Settings stay on this device.</p>
+    ${submit('Save preferences')}`,data=>{
+      for(const key of ['awake','sound','buzz','adaptive']) prefs[key]=data.has(key);
+      if(prefs.sound) enableSound();
+      const name=data.get('newgym').trim();
+      prefs.gym=data.get('gym');
+      if(name) {
+        prefs.gym=String(Date.now());
+        prefs.profiles.push({name,key:prefs.gym,gear:{}});
+      }
+      const ok=storePrefs();wakeScreen();dialog.close();render();if(ok) toast('Preferences saved');
+    });
+  $('[data-action="test-alert"]').onclick=()=>{
+    const sound=$('[name="sound"]').checked,buzz=$('[name="buzz"]').checked;
+    if(sound) enableSound();
+    alertRest(sound,buzz);
+    $('[data-action="test-alert"]').textContent=sound||buzz?'Test again':'Select chime or vibration first';
+  };
+}

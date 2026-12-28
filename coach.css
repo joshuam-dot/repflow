@@ -1,0 +1,98 @@
+/* Coaching controls and progress dashboard */
+.session-tools,.exercise-tools{flex-wrap:wrap}
+.session-tools .toolbtn{flex:1 1 auto;padding-inline:7px}
+.exercise-tools .toolbtn{min-width:74px}
+.lift:has(.rating){flex-wrap:wrap;row-gap:9px}
+.rating{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;width:100%;flex:none}
+.rating button{font-size:12px;color:#c6c6cb;min-height:38px;background:#121316;border-radius:8px;border:1px solid #323338}
+.rating button.chosen{color:#121316;background:var(--green);border-color:transparent;font-weight:700}
+.rating button:nth-child(3).chosen{background:#ffbd69}
+.rating button:nth-child(4).chosen{background:#ff806c}
+.live-rate{margin:12px 0}
+.lift-note,.superset{font-size:12px;margin:6px 0;overflow-wrap:anywhere;color:#f1be85}
+.superset{color:#76daba}
+.schedule-link{font-size:12px;margin-top:10px}
+.notices{display:grid;gap:7px}
+.notices:not(:empty){margin-bottom:12px}
+.notices button,.budget{color:#ffae87;background:#2c201d;border:1px solid #503023;padding:11px 10px;font-size:13px;border-radius:11px}
+.budget .textbutton{margin-left:10px}
+.planning{margin-bottom:20px}
+.planning h2,.insight-grid h2{font-size:20px}
+.planning .target{padding:10px 0}
+.insight-grid{display:grid;grid-template-columns:1.15fr 1fr 1fr;gap:16px;align-items:start}
+.insight-grid>div{display:grid;gap:16px;min-width:0}
+.insight-grid .panel{min-width:0;overflow-wrap:anywhere;padding:20px}
+.insight-grid p,.planning p{font-size:13px;line-height:1.55;color:#bcbec7;margin:10px 0 14px}
+.insight-grid p:last-child,.planning p:last-child{margin-bottom:0}
+.insight-grid p.hint,.insight-grid details p{font-size:12px;color:var(--muted)}
+.insight-grid summary{font-size:13px;cursor:pointer;color:var(--orange);padding:10px 0 4px}
+.metrics{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;margin:16px 0}
+.metrics div{border-radius:11px;background:#111215;padding:13px;font-size:12px;color:#b8bac1}
+.metrics strong{display:block;color:#f4f4f6;font-size:20px;letter-spacing:-.6px;line-height:1.3;margin-bottom:3px}
+.metrics div:first-child strong,.metrics div:nth-child(2) strong{color:var(--orange)}
+.volume-row{display:grid;grid-template-columns:76px 1fr auto minmax(54px,auto);align-items:center;gap:8px;min-height:34px;font-size:12px}
+.volume-row b{font-weight:540;text-align:right}
+.volume-row span:last-child{color:var(--muted);text-align:right}
+.volume-row progress,.goal-row progress{width:100%;height:7px;min-width:0}
+.goal-row{margin-top:10px;font-size:14px}
+.goal-row p{margin:4px 0}
+.comparison{display:grid;grid-template-columns:1fr auto auto auto;gap:12px 8px;align-items:center;font-size:12px}
+.comparison b,.comparison small{color:var(--muted)}
+.comparison small{display:block;margin-top:4px}
+.comparison strong{color:#ff976d}
+.max-line{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px;font-size:12px}
+.max-line span{border-radius:7px;background:#303137;padding:8px}
+.heat{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;text-align:center}
+.heat small{font-size:11px;color:var(--muted);padding:5px 0}
+.heat button{aspect-ratio:1;min-height:31px;border-radius:7px;background:#25262b;font-size:12px;font-weight:600}
+.heat .today{outline:1px solid #eeeff3;opacity:1}
+.heat .hot{background:#ff7646;color:#150d0a}
+.heat .warm{background:#633721;color:#ffbc9c}
+.anatomy{display:block;width:80%;max-width:270px;margin:18px auto}
+.legend{display:grid;grid-template-columns:1fr 1fr;gap:10px 15px}
+.legend div{display:flex;gap:6px;align-items:center;font-size:12px}
+.legend strong{font-size:11px;color:var(--muted);margin-left:auto}
+.legend i{height:9px;width:9px;border-radius:50%}
+.journal-entry{margin-top:14px;border-top:1px solid var(--border);padding-top:10px;font-size:13px}
+.journal-entry .row{padding:4px 0}
+.gallery{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px;font-size:12px}
+.gallery>div.large{grid-column:1/-1}
+.gallery img{width:100%;border-radius:9px;cursor:pointer}
+input[type=file]:not([hidden]){padding:10px;font-size:13px}
+@media(max-width:1060px){
+ .insight-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .insight-grid>div:last-child{grid-column:1/-1;grid-template-columns:1fr 1fr;align-items:start}
+}
+@media(min-width:641px) and (max-width:975px){
+ nav{gap:13px}
+ nav button{font-size:12px}
+ nav svg{display:none}
+}
+@media(max-width:730px){
+ .insight-grid,.insight-grid>div:last-child{grid-template-columns:minmax(0,1fr)}
+ .insight-grid>div{display:contents}
+ .insight-grid .panel{padding:18px}
+ .insight-grid .journal{order:-1}
+ .insight-grid .week-report{order:-2}
+}
+@media(max-width:480px){
+ .session-tools{gap:5px}
+ .session-tools .toolbtn{font-size:12px;gap:4px;padding-inline:6px}
+ .exercise-tools{display:grid;grid-template-columns:repeat(6,1fr)}
+ .exercise-tools .toolbtn{grid-column:span 2}
+ .exercise-tools:has(>:nth-child(4)):not(:has(>:nth-child(5))) .toolbtn,.exercise-tools:has(>:nth-child(5)) .toolbtn:nth-child(n+4){grid-column:span 3}
+ .exercise-tools .toolbtn{min-width:0}
+ .session-tools svg{width:14px}
+}
+@media(max-width:375px){
+ .session-tools .toolbtn{font-size:11px}
+ .session-tools .toolbtn svg{display:none}
+ .legend{gap:9px}
+ .legend div,.volume-row,.comparison{font-size:11px}
+ .volume-row{gap:4px;grid-template-columns:65px minmax(18px,1fr) auto minmax(52px,auto)}
+ .metrics strong{font-size:17px}
+ .rating button{font-size:11px}
+ .rating{gap:3px}
+ .planning h2,.insight-grid h2{font-size:17px}
+ .insight-grid .panel{padding:14px}
+}

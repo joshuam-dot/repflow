@@ -83,12 +83,12 @@ function schedule() {
     const text = rest ? 'Rest' : nameOfDay(d);
     const inner = `<small>${days[i]}</small><strong>${text}</strong>${rest ? icon('moon',16) : done ? icon('circle-check',18) : icon('chevron-right',17)}`;
     return rest ? `<div class="rest">${inner}</div>` : btn('day:'+d, inner, (active?'active ':'') + (done?'done':''), days[i] + ' • ' + text);
-  }).join('')}</div></section>`;
+  }).join('')}</div>${prefs.dates[split()]?btn('program','Template days · see actual dates '+icon('arrow-right',14),'textbutton schedule-link'):''}</section>`;
 }
 function forecast() {
   const items = session(day(), week()+1).map(e => {
-    const target = recommendation(e, records(state,e.id,week()+1).previous);
-    return target ? `<div class="target"><span>${esc(e.name)}</span><strong>${weightText(target.kg)}<small>${e.sets} × ${target.reps} reps</small></strong></div>` : '';
+    const target = targetFor(e, records(state,e.id,week()+1).previous);
+    return target ? `<div class="target"><span>${esc(e.name)}</span><strong>${weightText(target.kg)}<small>${e.sets} × ${target.reps} reps${target.manual?" · check equipment":""}</small></strong></div>` : '';
   }).join('');
   return `<section class="panel forecast ${items?'':'empty'}">
     <div class="row"><h2>${icon('trending-up',21)}Next week</h2>${btn('rules',icon('info',17),'icon','How targets work')}</div>
@@ -107,22 +107,23 @@ function forecast() {
 function card(e, index) {
   const {current, previous} = records(state,e.id,week());
   const draft=draftSets(state,e,week());
-  const target = recommendation(e,previous);
+  const target = targetFor(e,previous);
   const name = esc(e.name);
   const note=milestoneLabel(e);
   const details = current ? summary(current) : draft.length ? draft.length+' / '+e.sets+' sets saved' : target ? weightText(target.kg) + ' · ' + e.sets+' × '+target.reps+' reps' : countText(e);
   const buttons = current ? btn('log:'+index, icon('check',17)+'Logged', 'logged', 'Edit '+e.name) :
     draft.length ? btn('train:'+index,icon('play',15)+'Resume','log','Resume '+e.name) :
+    target?.manual ? btn('log:'+index,'Log actual','log') :
     target ? btn('hit:'+index, icon('check',17)+'Hit it', 'log', 'Hit it • '+e.name) + btn('log:'+index, 'Missed', 'secondary miss','Enter actual result for '+e.name) :
     btn('log:'+index, icon('plus',17)+'Log lift','log','Log lift • '+e.name);
   return `<article class="lift ${e.from?'accessory':''} ${!current && target?'recommended':''}">
     ${thumb(e.muscle)}<div class="details">
     ${e.from ? '<small>Accessory</small>' : state.swaps?.[e.slot+'@'+week()]!=null?'<small>One workout swap</small>':''}<h3>${name}</h3>
-    ${note}
+    ${note}${exerciseHint(e)}${prefs.limits[clockId()]&&priorityPlan().includes(index)?'<small>Priority</small>':''}
     <div class="prescription">${details}</div>
     ${!current && target ? `<div class="reason">Last · ${summary(previous)}</div><div class="reason">${target.why}</div>` : ''}
     </div><div class="actions">${buttons}</div>
-    ${btn('more:'+index,icon('ellipsis-vertical',20),'icon more',e.name+' options')}</article>`;
+    ${btn('more:'+index,icon('ellipsis-vertical',20),'icon more',e.name+' options')}${ratingRow(e,index)}</article>`;
 }
 function dashboard() {
   const exercises = session(), done = completed(day()), total = exercises.length;
@@ -131,21 +132,21 @@ function dashboard() {
   const started=done||exercises.some(e=>draftSets(state,e,week()).length);
   return `<div class="layout">
     ${schedule()}
-    <div class="work">
+    <div class="work">${reminderStrip()}
       <section class="hero ${label.toLowerCase()}">
         <div class="kicker">Week ${week()} <i></i> Day ${day()+1}</div>
         <h1>${label === 'Legs' ? 'Leg' : label} Day</h1>
         <div class="groups">${groups[type].join('<b>•</b>')}</div>
         <div class="stats">${icon('dumbbell',18)}${total} exercises <i></i> ${icon('layers',17)}${sets} sets</div>
-        ${done===total ? btn('recap',icon('circle-check',17)+'Summary','start') : btn('train',icon('play',16)+(started?'Resume':'Start workout'),'start')}
+        ${done===total || state.short?.[clockId()] || nextExercise()<0 ? btn('recap',icon('circle-check',17)+'Summary','start') : btn('train',icon('play',16)+(started?'Resume':'Start workout'),'start')}
       </section>
-      <div class="session-tools">${clockButton()}${btn('plates',icon('weight',16)+'Plate calculator','toolbtn')}</div>
+      <div class="session-tools">${clockButton()}${btn('plates',icon('weight',16)+'Plates','toolbtn','Plate calculator')}${btn('budget',icon('timer',16)+(prefs.limits[clockId()]?prefs.limits[clockId()]+' min':'Short on time?'),'toolbtn','Time available')}</div>${budgetStrip()}
       <div class="row heading"><h2>Exercises</h2><div class="progress"><span><strong>${done}</strong> / ${total} complete</span><progress max="${total}" value="${done}"></progress></div></div>
-      ${done && done<total ? btn('unfinished','Next up · '+esc(exercises.find(e=>!records(state,e.id,week()).current).name),'nextup') : ''}
+      ${done && done<total && nextExercise()>=0 && !state.short?.[clockId()] ? btn('unfinished','Next up · '+esc(exercises[nextExercise()].name),'nextup') : ''}
       <div class="lifts">${exercises.map(card).join('')}</div>
       ${split()===3 && day()===2 && !exercises.some(e=>e.name==='Weighted Ab Crunch') ? btn('abs',icon('plus')+'Optional weighted ab crunch','optional') : ''}
       ${btn('add',icon('plus')+'Add accessory','add')}
-      ${done===total ? btn('advance', 'Next workout '+icon('arrow-right'),'primary wide') : ''}
+      ${done===total || state.short?.[clockId()] ? btn('advance', 'Next workout '+icon('arrow-right'),'primary wide') : ''}
     </div>
     ${forecast()}
   </div>`;
@@ -153,7 +154,7 @@ function dashboard() {
 function program() {
   return `<div class="sectiontitle"><h1>Program</h1>${switches()}</div>
   <div class="row intro"><p>Push / Pull / Legs · Week ${week()} · ${split()===3?'Monday, Wednesday and Friday':'Monday through Saturday'}</p>${btn('rules','Progression guide '+icon('info',16),'textbutton')}</div>
-  <div class="programs">${plans[split()].map((plan,d) => `<section class="panel">
+  ${planningPanel()}<div class="programs">${plans[split()].map((plan,d) => `<section class="panel">
     <small class="kicker">Day ${d+1} · ${days[calendar[split()].indexOf(d)]}</small><h2>${nameOfDay(d)}</h2>
     ${session(d).map(e=>`<div class="target"><span>${esc(e.name)}</span><strong>${e.sets} × ${range(e)}</strong></div>`).join('')}
     ${btn('day:'+d,'Open workout '+icon('arrow-right',16),'textbutton')}</section>`).join('')}</div>
@@ -168,16 +169,16 @@ function progressPage() {
   return `<div class="sectiontitle"><h1>Progress</h1>${switches()}</div>
     ${entries.length ? `<section class="panel history"><div class="row"><h2>Lift history</h2>
     <select id="filter" aria-label="Filter by exercise"><option value="">All exercises</option>${[...options].map(([id,n])=>`<option value="${id}" ${id===filter?'selected':''}>${esc(n)} · Day ${+id.split('-')[1]+1}</option>`).join('')}</select></div>
-    ${progressChart(stats,filter)}
+    ${progressChart(stats,filter)}${filter?strengthHistory(rows):""}
     <p>${rows.length} lifts · ${stats.sets} sets completed · ${stats.reps} reps</p>
-    ${rows.map(r=>`<div class="historyrow">${thumb(r.muscle)}<div class="details"><h3>${esc(r.name)}</h3><p>Week ${r.week} · ${nameOfDay(r.day)} · ${new Date(r.time).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}</p></div><strong>${summary(r)}</strong></div>`).join('')}</section>` :
+    ${rows.map(r=>`<div class="historyrow">${thumb(r.muscle)}<div class="details"><h3>${esc(r.name)}</h3><p>Week ${r.week} · ${nameOfDay(r.day)} · ${new Date(r.time).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}${r.rating?' · '+r.rating:''}</p></div><strong>${summary(r)}</strong></div>`).join('')}</section>` :
     `<section class="panel welcome">${icon('chart-no-axes-combined',42)}<h2>Track your first lift</h2><p>Your weights, sets and reps will appear here after you log a lift.</p>${btn('workout','Open workout '+icon('arrow-right'),'primary')}</section>`}
   `;
 }
 function render() {
-  $('#nav').innerHTML = [['workout','dumbbell','Workout'],['program','calendar-days','Program'],['progress','chart-no-axes-combined','Progress']].map(([id,i,n])=>btn(id,icon(i,18)+n,id===page?'active':'')).join('');
+  $('#nav').innerHTML = [['workout','dumbbell','Workout'],['program','calendar-days','Program'],['progress','chart-no-axes-combined','Progress'],['insights','activity','Insights']].map(([id,i,n])=>btn(id,icon(i,18)+n,id===page?'active':'')).join('');
   main.innerHTML = (storageOK?'':'<p class="warning">Browser storage unavailable. Changes are temporary. Export your log in Settings before closing.</p>') +
-    (page==='workout'?dashboard():page==='program'?program():progressPage());
+    (page==='workout'?dashboard():page==='program'?program():page==='insights'?insightsPage():progressPage());
 }
 function modal(title, body, onSave) {
   dialog.innerHTML = `<div class="row modalhead"><h2 id="dialogTitle">${esc(title)}</h2>${btn('close',icon('x',21),'icon','Close')}</div>
@@ -197,12 +198,12 @@ function number(name, value, min=0, max=100, step=1, extra='') {
 }
 function logDialog(e) {
   const {previous,current} = records(state,e.id,week());
-  const target = recommendation(e,previous);
+  const target = targetFor(e,previous);
   const mixed = current && new Set(current.weights).size>1;
   const count = target?.reps ?? e.low;
   modal(e.name,`
     <p>Week ${week()} · ${countText(e)}</p>
-    ${exerciseTools(e)}
+    ${exerciseTools(e)}${exerciseHint(e)}
     ${!current?btn('train:'+session().findIndex(item=>item.id===e.id),icon('play',15)+'Track one set at a time','track-link'):''}
     ${target?`<p class="tip">Target &nbsp; ${weightText(target.kg)} · ${e.sets} × ${target.reps} reps</p>`:''}
     <label id="same">Weight (kg)${number('kg',current?.weights[0]??'',0,2000,.01,'placeholder="Enter actual weight" autofocus')}</label>
@@ -228,8 +229,11 @@ function logDialog(e) {
     }
     const before=structuredClone(state);
     logResult(state,e,day(),week(),weights,reps,data.has('hold'));
+    const edited=records(state,e.id,week()).current;
+    if(current?.rating) edited.rating=current.rating;
+    if(current) edited.time=current.time;
     afterLift(e,!!current);
-    const next=recommendation(e,records(state,e.id,week()).current);
+    const next=targetFor(e,records(state,e.id,week()).current);
     save(recordMessage(e,current)||'Week '+(week()+1)+' target · '+weightText(next.kg)+' · '+e.sets+' × '+next.reps+' reps',before);
   });
   function toggle() {
@@ -261,16 +265,17 @@ function logDialog(e) {
   if (current) $('dialog [data-action="delete"]').onclick=()=>modal('Remove this log?',`<p>${esc(e.name)} · Week ${week()}. Future targets will be recalculated.</p>${submit('Remove log')}`,()=>{
     const before=structuredClone(state);
     state.history=state.history.filter(r=>r!==current);
+    if(state.short) delete state.short[clockId()];
     save('Log removed',before);
   });
 }
 function options(e, i) {
   const r = records(state,e.id,week());
-  const next = recommendation(e,r.current||r.previous);
+  const next = targetFor(e,r.current||r.previous);
   const canSwap = e.choices?.length>1 && !draftSets(state,e,week()).length;
   modal(e.name,`
     <p>${muscles[e.muscle]} · ${countText(e)}</p>
-    ${exerciseTools(e)}
+    ${exerciseTools(e)}${exerciseHint(e)}
     ${milestoneLabel(e,true)}
     ${!r.current?btn('train:'+i,icon('play',15)+'Track one set at a time','track-link'):''}
     ${state.history.some(item=>item.id===e.id)?btn('chart:'+i,icon('trending-up')+'View progress','textbutton wide'):''}
@@ -278,9 +283,11 @@ function options(e, i) {
     ${next?`<p class="tip">${r.current?'Next week':'Target'} · ${weightText(next.kg)} · ${e.sets} × ${next.reps} reps<br>${next.why}</p>`:''}
     ${!e.from ? btn('add:'+i,icon('plus')+'Add accessory to this exercise','secondary wide') : btn('remove:'+i,icon('trash-2')+'Retire accessory','danger wide')}
     ${canSwap?`<label>Default variation<select name="choice" ${r.current?'disabled':''}>${e.choices.map((n,j)=>`<option value="${j}" ${j===e.usual?'selected':''}>${n}</option>`).join('')}</select></label>${r.current?'<p class="hint">This lift is logged. Change variations in a new week.</p>':''}`:''}
+    ${coachFields(e)}
     <label>Weight step (kg)${number('step',e.step,.01,50,.01)}</label>
     <p class="hint">Use the smallest increase available for this lift. Each variation keeps separate targets.</p>${submit('Save settings')}
   `,data=>{
+    if(!saveCoachFields(e,data)) return;
     state.steps[e.id]=Number(data.get('step'));
     if (data.has('choice') && +data.get('choice')!==e.usual) {
       state.choices[e.slot+'@'+week()]=Number(data.get('choice'));
@@ -312,15 +319,19 @@ function rules() {
     <h3>Build reps, then weight</h3><p>If all sets reach the top of the range, add one weight step and restart at the lower end. Otherwise aim for one more rep than your lowest set, at the same weight.</p>
     <h3>When a set falls short</h3><p>Below the minimum, the app drops one step. With different weights it uses the lightest load at the low end of the range.</p>
     <h3>Adjust to your equipment</h3><p>Change the step under each lift’s menu. Increases above 10% of a nonzero load are held. For bodyweight movements, 0 means no added load.</p>
+    <h3>Optional difficulty ratings</h3><p>Tap a rating again to clear it. Enable adaptive targets under Coaching & equipment to use ratings for progression. Review the new target in Next week.</p>
+    ${btn('coaching','Coaching & equipment','secondary wide')}
     <p class="hint">Adapted from Wood Coaching, pp. 66–74. The exact steps, missed-set and mixed-weight rules are app defaults.</p>
     ${btn('close','Got it','primary wide')}`);
 }
 function settings() {
   modal('Settings',`${window.repflowSettings?.() ?? '<p>Kilograms (kg)</p><h3>Training split</h3>'}${switches()}
     <p>Each split saves its own week, targets and accessory lifts. Adjust the weight step in each exercise’s menu.</p>
+    ${btn('coaching',icon('zap')+'Coaching & equipment','secondary wide')}
+    ${btn('schedule-setup',icon('calendar-days')+'Schedule & reminders','secondary wide')}
     ${btn('rules',icon('info')+'How targets work','secondary wide')}
     ${window.repflowCloud?.panel() || ''}
-    <h3 class="spaced">Local backup</h3><p>Export a copy of your workouts before switching browsers or clearing site data.</p>
+    <h3 class="spaced">Local backup</h3><p>Backups include workouts, ratings, goals and supersets. Device settings, exercise notes, measurements and photos stay on this device and are lost if you clear site data.</p>
     ${btn('backup',icon('download')+'Export backup','secondary wide')}
     ${btn('restore',icon('upload')+'Import backup','secondary wide')}
     <input type="file" id="file" accept=".json" hidden>`);
@@ -329,7 +340,7 @@ function settings() {
     if(!file) return;
     try {
       const restored=validate(JSON.parse(await file.text()));
-      modal('Replace current data?',`<p>Restore ${restored.history.length} logged lifts and both plans from the backup? This replaces all current data.</p>${submit('Restore backup')}`,()=>{
+      modal('Replace current data?',`<p>Restore ${restored.history.length} logged lifts and both plans from the backup? This replaces your training log, ratings, goals and pairs. Device-only data stays here.</p>${submit('Restore backup')}`,()=>{
         stopClock();state=restored; storageOK=true; filter=''; save('Backup restored');
       });
     } catch { $('#error').textContent='Choose a valid Repflow backup.'; }
@@ -369,8 +380,8 @@ function validate(data) {
     if(typeof slot!=='string' || !id.startsWith(slot+'-a') || (until!=null && !int(until,from))) throw Error('Invalid accessory');
     return {id,slot,name,muscle,sets,low,high,step,from,until};
   });
-  clean.history=data.history.map(({id,name,muscle,day,week,split,weights,reps,hold,time})=>({
-    id,name,muscle,day,week,split,weights,reps,hold:!!hold,time
+  clean.history=data.history.map(({id,name,muscle,day,week,split,weights,reps,hold,time,rating})=>({
+    id,name,muscle,day,week,split,weights,reps,hold:!!hold,time,...(ratings.includes(rating)?{rating}:{})
   }));
   for(const [key,sets] of Object.entries(data.drafts || {})) {
     const [exerciseId,w,...extra]=key.split('@');
@@ -382,19 +393,29 @@ function validate(data) {
     clean.drafts ??= {};
     clean.drafts[key]=sets;
   }
+  for(const [field,check] of [
+    ['goals',(k,v)=>id(k)&&val(v,.01)],
+    ['pairs',(k,v)=>id(k)&&id(v)&&v!==k&&k.slice(0,3)===v.slice(0,3)&&data.pairs[v]===k],
+    ['short',(k,v)=>/^(3-[012]|6-[0-5])@\d+$/.test(k)&&Number.isSafeInteger(v)&&v>0&&v<=8640000000000000]
+  ]) {
+    if(!data[field]) continue;
+    if(!Object.entries(data[field]).every(([k,v])=>check(k,v))) throw Error('Invalid '+field);
+    clean[field]={...data[field]};
+  }
   return clean;
 }
 
 let duration=90, remaining=90, deadline=0, timerUsed=false;
 function tick() {
   updateClocks();
+  checkReminder();
   if(deadline) {
     remaining=Math.max(0,Math.ceil((deadline-Date.now())/1000));
     if(!remaining) {
       deadline=0;
       rememberTimer();
       if(!dialog.open) toast('Rest complete');
-      navigator.vibrate?.(200);
+      alertRest();
       if(dialog.open && $('#clock')) timerDialog();
     }
   }
@@ -421,6 +442,14 @@ document.addEventListener('click',event=>{
   const i=Number(arg), e=session()[i];
   if(['split','day','next','prev','advance'].includes(action)) stopClock();
   switch(action) {
+    case 'warmup': return warmup(e);
+    case 'coaching': return coaching();
+    case 'rate': return rateLift(e,i,+button.dataset.action.split(':')[2]);
+    case 'due': case 'schedule-setup': case 'off-schedule': case 'calendar-file':
+    case 'budget': case 'short-finish': case 'clear-budget': return plannerAction(action);
+    case 'insights': case 'weekly': case 'report-prev': case 'report-next': case 'goal':
+    case 'heat-prev': case 'heat-next': case 'heat-day': return insightsAction(action,i);
+    case 'journal': case 'measure': case 'gallery': return journalAction(action);
     case 'train': startClock();return train(Number.isInteger(i)?i:nextExercise());
     case 'session-clock': return showSessionClock();
     case 'plates': return showPlates(e);
@@ -435,7 +464,7 @@ document.addEventListener('click',event=>{
       if(undoSnapshot) {state=undoSnapshot; save('Change undone');}
       return;
     case 'unfinished': {
-      const index=session().findIndex(x=>!records(state,x.id,week()).current);
+      const index=nextExercise();
       const row=document.querySelectorAll('.lift')[index];
       row?.scrollIntoView({block:'center',behavior:'smooth'});
       row?.querySelector('.log')?.focus({preventScroll:true});
@@ -446,6 +475,7 @@ document.addEventListener('click',event=>{
     case 'workout': case 'program': case 'progress': return changePage(action);
     case 'close': return dialog.close();
     case 'split':
+      viewedWeek=0;
       state.split=i; filter=''; return save();
     case 'next': case 'prev':
       position()[0]=Math.max(1,week()+(action==='next'?1:-1)); save(); return window.scrollTo(0,0);
@@ -456,7 +486,8 @@ document.addEventListener('click',event=>{
       position()[1]=i; page='workout'; save(); return window.scrollTo(0,0);
     case 'log': return logDialog(e);
     case 'hit': {
-      const target=recommendation(e,records(state,e.id,week()).previous);
+      const target=targetFor(e,records(state,e.id,week()).previous);
+      if(!target||target.manual) return logDialog(e);
       const before=structuredClone(state);
       logResult(state,e,day(),week(),Array(e.sets).fill(target.kg),Array(e.sets).fill(target.reps));
       afterLift(e,false);
@@ -502,6 +533,7 @@ dialog.addEventListener('click',event=>{
 });
 $('header [data-action="settings"]').innerHTML=icon('settings',20);
 restoreTimer();
+wakeScreen();
 tick();
 setInterval(tick,500);
 render();

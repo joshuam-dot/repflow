@@ -1,6 +1,6 @@
 // build-pwa.js stamps each release and its explicit public file list.
-const VERSION = '219b2b02e4cb7cff';
-const FILES = ["index.html","app.js","style.css","model.js","training.js","demos.js","gym-tools.js","icons.js","manifest.webmanifest","icon-192.png","icon-512.png","maskable-512.png","install.css","install.js","backup.js","assets/anton.woff2","assets/inter.woff2","assets/push.webp","assets/pull.webp","assets/legs.webp","assets/muscle.webp"];
+const VERSION = 'f5f2c5783effd1f0';
+const FILES = ["index.html","app.js","style.css","model.js","training.js","demos.js","gym-tools.js","icons.js","coach.css","coach.js","planner.js","insights.js","journal.js","manifest.webmanifest","icon-192.png","icon-512.png","maskable-512.png","install.css","install.js","backup.js","assets/anton.woff2","assets/inter.woff2","assets/push.webp","assets/pull.webp","assets/legs.webp","assets/muscle.webp"];
 const ROOT = new URL('./', self.location.href).href;
 const PREFIX = 'repflow:' + ROOT + ':';
 const CACHE = PREFIX + VERSION;
@@ -20,6 +20,15 @@ self.addEventListener('activate', event => {
       if (key.startsWith(PREFIX) && key !== CACHE) await caches.delete(key);
     }
     await self.clients.claim();
+  })());
+});
+self.addEventListener('notificationclick',event=>{
+  event.notification.close();
+  event.waitUntil((async()=>{
+    const windows=await self.clients.matchAll({type:'window'});
+    const existing=windows.find(client=>client.url.startsWith(ROOT));
+    if(existing) return existing.focus();
+    return self.clients.openWindow(ROOT);
   })());
 });
 self.addEventListener('fetch', event => {

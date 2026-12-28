@@ -149,7 +149,7 @@
   }
   function connect() {
     modal('Set up cloud backup',`
-      <p>Sign in to GitHub in Chrome as <strong>joshuam-dot</strong>. Your private backup includes both plans, lifts and accessories.</p>
+      <p>Sign in to GitHub in Chrome as <strong>joshuam-dot</strong>. Your private backup includes both plans, lifts, ratings, goals, supersets and accessories. Photos, measurements and exercise notes stay on your device.</p>
       <a class="token-link" href="https://github.com/joshuam-dot/repflow-backups" target="_blank" rel="noopener noreferrer">Check access to repflow-backups</a>
       <p class="hint">If you see 404, check your GitHub account in Chrome. Switch to joshuam-dot before continuing.</p>
       <ol class="cloud-steps">

@@ -50,8 +50,12 @@ function updateRest(time) {
 }
 function nextExercise() {
   const list=session();
-  const partial=list.findIndex(e=>draftSets(state,e,week()).length);
-  return partial>=0?partial:list.findIndex(e=>!records(state,e.id,week()).current);
+  const open=priorityPlan().filter(i=>!records(state,list[i].id,week()).current);
+  const first=open.find(i=>draftSets(state,list[i],week()).length)??open[0];
+  if(first==null) return -1;
+  const j=partnerIndex(list[first]);
+  if(open.includes(j) && draftSets(state,list[first],week()).length>draftSets(state,list[j],week()).length) return j;
+  return first;
 }
 function stepInput(name,title,value,max,step) {
   return `<div><label for="live-${name}">${title}</label><div class="stepper">
@@ -70,18 +74,18 @@ function train(index) {
   const e=session()[index];
   if(!e || records(state,e.id,week()).current) return recap();
   const {previous}=records(state,e.id,week());
-  const target=recommendation(e,previous);
+  const target=targetFor(e,previous);
   const saved=draftSets(state,e,week());
   const n=saved.length;
   const final=n+1===e.sets;
-  const kg=saved.at(-1)?.[0] ?? target?.kg ?? '';
+  const kg=saved.at(-1)?.[0] ?? (target?.manual?null:target?.kg) ?? '';
   const reps=target?.reps ?? (saved.at(-1)?.[1] || e.low);
   modal(e.name,`${liveTop(e,index)}
-    ${exerciseTools(e,true)}
+    ${exerciseTools(e,true)}${exerciseHint(e)}
     ${milestoneLabel(e)}
     <div class="setheading"><h3>Set ${n+1} of ${e.sets}</h3><div class="set-dots" aria-hidden="true">${Array.from({length:e.sets},(_,j)=>'<i class="'+(j<n?'finished':j===n?'active':'')+'"></i>').join('')}</div></div>
-    ${target?`<p class="live-target">Target · ${weightText(target.kg)} × ${target.reps} reps</p>`:''}
-    <div class="live-inputs">${stepInput('kg','Weight (kg)',kg,2000,e.step)}${stepInput('reps',e.name==='Dumbbell Lunges'?'Reps per leg':'Reps',reps,999,1)}</div>
+    ${target?`<p class="live-target">Target · ${weightText(target.kg)} × ${target.reps} reps${target.manual?" · check equipment":""}</p>`:''}
+    <div class="live-inputs">${stepInput('kg','Weight (kg)',kg,2000,gearFor(e)?.step||e.step)}${stepInput('reps',e.name==='Dumbbell Lunges'?'Reps per leg':'Reps',reps,999,1)}</div>
     <p class="hint">Use 0 reps for a missed set. Enter added kg for bodyweight lifts, or kg per hand for dumbbells.</p>
     ${final?'<label class="checkbox"><input type="checkbox" name="hold"> Repeat instead of increasing next week</label>':''}
     ${submit(icon('check',19)+(final?'Save final set':'Save set '+(n+1)))}
@@ -96,7 +100,11 @@ function train(index) {
     const finished=trackSet(state,e,day(),week(),+data.get('kg'),+data.get('reps'),data.has('hold'));
     if(finished) afterLift(e,false);
     persistTraining();render();
-    if(!finished || nextExercise()>=0) startRest(); else skipRest();
+    const j=partnerIndex(e);
+    const partnerOpen=j>=0 && !records(state,session()[j].id,week()).current;
+    if(partnerOpen && draftSets(state,session()[j],week()).length<n+1) skipRest();
+    else if(!finished || nextExercise()>=0) startRest(); else skipRest();
+    if(partnerOpen) return train(j);
     if(finished) liftComplete(index);
     else train(index);
   });
@@ -128,10 +136,11 @@ function liftComplete(index) {
   const e=exercises[index];
   const result=records(state,e.id,week()).current;
   const next=nextExercise();
-  const target=recommendation(e,result);
+  const target=targetFor(e,result);
   modal('Lift saved',`${liveTop(e,index)}
     ${milestoneLabel(e,true)}
     <h3 class="spaced">${esc(e.name)}</h3><p>${summary(result)}</p>
+    <h3>How did it feel?</h3>${ratingRow(e,index,true)}
     <p class="tip">Week ${week()+1} · ${weightText(target.kg)} · ${e.sets} × ${target.reps} reps</p>
     ${next<0?btn('recap','Workout summary','primary wide'):btn('train:'+next,'Next · '+esc(exercises[next].name),'primary wide')}
     ${btn('log:'+index,'Edit saved lift','secondary wide')}`);
@@ -146,7 +155,7 @@ function recap() {
     ${list.filter(e=>liftMilestones(state.history,e.id,week()).record).map(e=>'<div class="award">'+icon('trophy')+'Personal best · '+esc(e.name)+'</div>').join('')}
     <div class="recap">${[[rows.length,'Lifts'],[sets,'Sets'],[reps,'Reps']].map(([n,label])=>`<div><strong>${n}</strong>${label}</div>`).join('')}</div>
     ${rows.map(r=>`<div class="target summary-line"><span>${esc(r.name)}</span><strong>${summary(r)}</strong></div>`).join('')}
-    ${rows.length===list.length?btn('advance','Next workout','primary wide'):btn('train','Resume','primary wide')}
+    ${nextExercise()<0 && rows.length<list.length && !state.short?.[clockId()]?btn('short-finish','Finish short workout','primary wide'):rows.length===list.length || state.short?.[clockId()]?btn('advance','Next workout','primary wide'):btn('train','Resume','primary wide')}
     ${btn('close','Back to workout','secondary wide')}`);
 }
 function progressChart(stats,exerciseId) {
