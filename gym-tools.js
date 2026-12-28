@@ -106,7 +106,7 @@ function showSwap(e,index) {
   const live=!!$('#live-kg');
   const sheet=helper('Swap exercise',`
     <p>${esc(e.name)} · Week ${week()}</p>
-    ${e.choices.map((name,j)=>btn('pick-swap:'+j,esc(name)+(name===e.name?icon('check'):''),'secondary wide',name,name===e.name)).join('')}
+    ${swapOptions(e)}
     <label class="checkbox"><input type="checkbox" id="permanent"> Keep this change in future weeks</label>
     <p class="hint">Each exercise has its own targets. Set your starting weight the first time you use it. Unlogged input for this lift will be cleared.</p>`);
   e.choices.forEach((name,j)=>{
@@ -132,7 +132,7 @@ function showDemo(e) {
   const sheet=helper(e.name,`
     <div id="motion" class="motion">${video?'Loading demonstration…':slug?'Use the exercise guide below for a demonstration.':'No matching demo for this custom lift.'}</div>
     ${video?`<a class="watch primary wide" href="https://www.youtube.com/watch?v=${video}" target="_blank" rel="noopener noreferrer">${icon('play',17)} Watch video on YouTube</a>`:''}
-    <a class="watch secondary wide" href="${guide}" target="_blank" rel="noopener noreferrer">${icon('book-open',16)} StrengthLog ${slug?'exercise guide':'exercise directory'}</a>
+    ${musclePanel(e.muscle)}<a class="watch secondary wide" href="${guide}" target="_blank" rel="noopener noreferrer">${icon('book-open',16)} StrengthLog ${slug?'exercise guide':'exercise directory'}</a>
     <p class="hint">Demos need internet. If the player is unavailable, use the direct link. Your workout stays open while you watch.</p>`);
   if(!video) return;
   const box=sheet.querySelector('#motion');
@@ -166,6 +166,7 @@ function showPlates(e) {
       <label>Total weight (kg)${number('total',weight,0,2000,.01,'placeholder="Target"')}</label>
       <label>Bar (kg)${number('bar',bar,0,200,.01)}</label>
     </div>
+    <label>Currently loaded (kg)<input id="from-load" type="number" min="0" max="2000" step=".01" inputmode="decimal" value="${e?draftSets(state,e,week()).at(-1)?.[0]??'':''}" placeholder="Optional"></label>
     <div id="plate-output" aria-live="polite"></div>
     <h3>Available plates (kg)</h3>
     <div class="plate-options">${plateSizes.map(kg=>`<label><input type="checkbox" value="${kg}" ${available.includes(kg)?'checked':''}><span>${kg}</span></label>`).join('')}</div>
@@ -185,6 +186,7 @@ function showPlates(e) {
       return `<div class="plate-load">
         <div class="row"><strong>${kg} kg total</strong>${input?btn('apply-kg:'+kg,'Use weight','textbutton'):''}</div>
         <div>${plates.length?'Each side · '+counts.map(([n,count])=>count+' × '+n+' kg').join(' + '):'Bar only'}</div>
+        ${plateChange($("#from-load").value,+barInput.value,sizes,plates)}
         ${plates.length?`<div class="sleeve" aria-hidden="true">${plates.slice(0,12).map(n=>`<i style="height:${20+Math.min(n,20)*1.7}px;background:${n>=25?'#e35d54':n>=20?'#5f89df':n>=15?'#fbbb36':n>=10?'#439e7a':'#ddd'}"></i>`).join('')}</div>`:''}
       </div>`;
     }).join('');

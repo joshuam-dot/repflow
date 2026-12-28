@@ -16,18 +16,20 @@ function saveFood() {
     return false;
   }
 }
-function saveDiary() {if(saveFood()){dialog.close();render();}}
+function saveDiary() {if(saveFood()){forgetForm();dialog.close();render();}}
 function nutritionPage() {
   const today=foodDay(diaryDate),plan=today.mode||food.mode,targets=food.targets[plan]||{};
-  const sum=key=>round(today.items.reduce((s,x)=>s+x[key]*x.qty,0));
+  const sum=key=>round(today.items.reduce((s,x)=>s+(x[key]||0)*x.qty,0));
   const meter=(title,value,key,unit)=>`<div class="food-meter"><div class="line"><b>${title}</b><span>${value}${targets[key]?' / '+targets[key]:''} ${unit}</span></div>
       ${targets[key]?`<progress class="long-bar" max="${targets[key]}" value="${Math.min(value,targets[key])}"></progress>`:''}</div>`;
   return `<div class="sectiontitle"><h1>Nutrition</h1><div class="weeknav"><div>${btn('food-prev',icon('chevron-left'),'icon','Previous date')}
     <input id="diary-date" type="date" value="${diaryDate}" max="${dateKey()}" min="2000-01-01" aria-label="Diary date">
     ${btn('food-next',icon('chevron-right'),'icon','Next date',diaryDate>=dateKey())}</div></div></div>
-    <div class="food-grid"><div>
+    ${kitchenLinks()}<div class="food-grid"><div>
       <section class="panel"><div class="line"><h2>${esc(plan)}</h2>${btn('food-plan',icon('target',16)+'Targets','textbutton')}</div>
-      ${meter('Energy',sum('kcal'),'kcal','kcal')}${meter('Protein',sum('protein'),'protein','g')}${meter('Water',today.water,'water','ml')}
+      ${meter('Energy',sum('kcal'),'kcal','kcal')}${meter('Protein',sum('protein'),'protein','g')}${macros.map(k=>meter(k[0].toUpperCase()+k.slice(1),sum(k),k,'g')).join('')}
+      ${today.items.some(x=>macros.some(k=>x[k]==null))?'<p class="hint">Some entries lack macro values. Totals count known values only.</p>':''}
+      ${meter('Water',today.water,'water','ml')}
       ${!targets.kcal?'<p>Set your own daily targets, or just track totals.</p>':''}
       <div class="period">${btn('water:-250','−250 ml','toolbtn','Remove water',today.water<250)}${btn('water:250','+250 ml','toolbtn')}${btn('water:500','+500 ml','toolbtn')}${btn('water-edit','Edit','toolbtn')}</div></section>
       <section class="panel"><div class="line"><h2>Sleep & weight</h2>${btn('weigh',icon('pencil',16)+'Log','textbutton')}</div>
@@ -69,31 +71,32 @@ function foodPlan() {
   const current=foodDay(diaryDate).mode||food.mode;
   modal('Daily targets',`<label>Goal<select name="mode">${['Maintenance','Bulking','Cutting'].map(n=>`<option ${current===n?'selected':''}>${n}</option>`).join('')}</select></label>
     <p>Each mode remembers your own targets. Changing mode sets the default for new dates. It never changes logged meals.</p>
-    ${[['kcal','Energy (kcal)'],['protein','Protein (g)'],['water','Water (ml)']].map(([id,title])=>`<label>${title}<input name="${id}" type="number" min="1" max="99999" inputmode="numeric" placeholder="Optional"></label>`).join('')}
+    ${[['kcal','Energy (kcal)'],['protein','Protein (g)'],['water','Water (ml)'],['carbs','Carbs (g)'],['fat','Fat (g)'],['fibre','Fibre (g)']].map(([id,title])=>`<label>${title}<input name="${id}" type="number" min="1" max="99999" inputmode="numeric" placeholder="Optional"></label>`).join('')}
     ${submit('Set targets')}`,data=>{
       food.mode=data.get('mode');foodDay(diaryDate,true).mode=food.mode;
-      food.targets[food.mode]={kcal:+data.get('kcal'),protein:+data.get('protein'),water:+data.get('water')};saveDiary();
+      food.targets[food.mode]={kcal:+data.get('kcal'),protein:+data.get('protein'),water:+data.get('water'),carbs:+data.get('carbs'),fat:+data.get('fat'),fibre:+data.get('fibre')};saveDiary();
     });
   const mode=$('[name="mode"]');
-  mode.onchange=()=>{for(const k of ['kcal','protein','water']) $('[name="'+k+'"]').value=food.targets[mode.value]?.[k]||'';};
-  mode.onchange();
+  mode.onchange=()=>{for(const k of ['kcal','protein','water',...macros]) $('[name="'+k+'"]').value=food.targets[mode.value]?.[k]||'';};
+  mode.onchange();rememberForm('food-plan-'+diaryDate);
 }
 function editFood(i,seed) {
   const day=foodDay(diaryDate),item=day.items[i],x=item||seed||{};
   modal(item?'Edit diary entry':'Add food',`<p>${diaryDate} · enter values per serving</p>
     <label>Food or meal<input required maxlength="70" name="food" value="${esc(x.name||'')}" placeholder="e.g. Oats with yoghurt"></label>
     <div class="fields"><label>kcal${number('kcal',x.kcal??'',0,99999,.01)}</label><label>Protein g${number('protein',x.protein??'',0,9999,.01)}</label><label>Servings${number('qty',x.qty||1,.01,999,.01)}</label></div>
-    <label>Shopping ingredients<input maxlength="300" name="ingredients" value="${esc(x.ingredients||'')}" placeholder="Oats, yoghurt, berries"></label>
+    ${foodExtra(x)}<label>Shopping ingredients<input maxlength="300" name="ingredients" value="${esc(x.ingredients||'')}" placeholder="Oats, yoghurt, berries"></label>
     <label class="checkbox"><input type="checkbox" name="favourite"> Save or update meal for later</label>
     ${submit(item?'Update entry':'Log food')}
     ${item?btn('remove-food','Delete entry','danger wide'):btn('meal-list','Choose from library','secondary wide')}`,data=>{
       const name=data.get('food').trim();if(!name) return $('#error').textContent='Enter a name.';
-      const result={name,kcal:+data.get('kcal'),protein:+data.get('protein'),qty:+data.get('qty'),ingredients:data.get('ingredients').trim()};
+      const result={...extraFoodValues(data),...(x.recipe?{recipe:x.recipe}:{}),name,kcal:+data.get('kcal'),protein:+data.get('protein'),qty:+data.get('qty'),ingredients:data.get('ingredients').trim()};
       const d=foodDay(diaryDate,true);d.mode??=food.mode;
       if(item) d.items[i]=result;else d.items.push(result);
-      if(data.has('favourite')) {food.meals=food.meals.filter(m=>m.name!==name);food.meals.unshift(result);}
+      if(data.has('favourite')) {food.meals=food.meals.filter(m=>m.name!==name&&(!result.barcode||m.barcode!==result.barcode));food.meals.unshift(result);}
       saveDiary();
     });
+  rememberForm('food-'+diaryDate+'-'+(item?i:seed?.name||seed?.barcode||'new'));
   if(item) $('[data-action="remove-food"]').onclick=()=>modal('Remove diary entry?',`<p>${esc(item.name)} · ${diaryDate}</p>${submit('Remove food')}`,()=>{day.items.splice(i,1);saveDiary();});
 }
 function mealList() {
@@ -104,13 +107,13 @@ function mealList() {
     ['Baked Atlantic salmon · 75 g',155,17],['Cooked pink lentils · 179 g',190,14],['Cooked soybeans · 127 g',220,21],
     ['Natural peanut butter · 31 g',184,7],['Cooked oatmeal · 173 g',99,4],['Cooked parboiled white rice · 92 g',105,2],
     ['Salted roasted almonds · 35 g',209,8],['Banana · 126 g',110,1],['Apple · 242 g',130,1],['Kiwifruit · 148 g',90,2],['Avocado · 30 g',50,1],['Grapes · 126 g',90,0]].map(([name,kcal,protein])=>({name,kcal,protein}));
-  const list=[...food.meals,...recent,...starter];
+  const list=[...food.meals,...recent,...localFoods,...starter];
   const rows=(group,heading)=>group.length?'<h3 class="spaced">'+heading+'</h3>'+group.map(x=>{
     const i=list.indexOf(x);
-    return `<div class="plan-item"><b>${esc(x.name)}</b><p>${x.kcal} kcal · ${x.protein} g protein per serving</p><div class="line">
+    return `<div class="plan-item"><b>${esc(x.name)}</b><p>${x.kcal} kcal · ${x.protein} g protein per serving${localFoods.includes(x)?' · <a href="'+x.source+'" target="_blank" rel="noreferrer">Label</a>':''}</p><div class="line">
       ${btn('choose-food:'+i,'Log','toolbtn')}${btn('buy:'+i,'+ List','toolbtn')}${i<food.meals.length?btn('forget:'+i,'Unsave','toolbtn'):''}</div></div>`;
   }).join(''):'';
-  modal('Food library','<label>Find a meal<input type="search" id="meal-search" placeholder="Search your foods"></label>'+rows(food.meals,'Saved meals')+rows(recent,'Frequent foods')+rows(starter,'Starter foods')+
+  modal('Food library','<label>Find a meal<input type="search" id="meal-search" placeholder="Search your foods"></label>'+rows(food.meals,'Saved meals')+rows(recent,'Frequent foods')+rows(localFoods,'South African products')+rows(starter,'Starter foods')+
     '<p class="hint">Starter values are rounded estimates from <a href="https://www.canada.ca/content/dam/hc-sc/migration/hc-sc/fn-an/alt_formats/pdf/nutrition/fiche-nutri-data/nvscf-vnqau-eng.pdf" target="_blank" rel="noreferrer">Health Canada</a> and the <a href="https://www.fda.gov/food/nutrition-food-labeling-and-critical-foods/raw-fruits-poster-text-version-accessible-version" target="_blank" rel="noreferrer">FDA fruit table</a>. Check your portion or label.</p>'+btn('food-add','Enter a new food','primary wide'));
   $('#meal-search').oninput=ev=>{
     const term=ev.target.value.trim().toLowerCase();

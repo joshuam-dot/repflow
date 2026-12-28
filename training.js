@@ -87,7 +87,7 @@ function train(index) {
     <div class="setheading"><h3>Set ${n+1} of ${e.sets}</h3><div class="set-dots" aria-hidden="true">${Array.from({length:e.sets},(_,j)=>'<i class="'+(j<n?'finished':j===n?'active':'')+'"></i>').join('')}</div></div>
     ${target?`<p class="live-target">Target · ${weightText(target.kg)} × ${target.reps} reps${target.manual?" · check equipment":""}</p>`:''}
     <div class="live-inputs">${stepInput('kg','Weight (kg)',kg,2000,gearFor(e)?.step||e.step)}${stepInput('reps',e.name==='Dumbbell Lunges'?'Reps per leg':'Reps',reps,999,1)}</div>
-    ${quickReps('live')}
+    ${setControls(e,index)}${quickReps('live')}
     <p class="hint">Use 0 reps for a missed set. Enter added kg for bodyweight lifts, or kg per hand for dumbbells.</p>
     ${final?rirControl():''}
     ${final?'<label class="checkbox"><input type="checkbox" name="hold"> Repeat instead of increasing next week</label>':''}
@@ -96,11 +96,12 @@ function train(index) {
     ${restSelect(e)}
     ${pendingOrder().some(j=>j!==index)?'<p class="hint later-hint">Do later keeps saved sets and clears unsaved input.</p>':''}
     ${n?`<div class="saved-sets"><div class="row"><h3>Saved sets</h3>${btn('undo-set','Undo last','textbutton')}</div>
-    ${saved.map(([w,r],j)=>`<div class="row"><span>Set ${j+1}</span><strong>${weightText(w)} × ${r} reps</strong></div>`).join('')}
+    ${saved.map(([w,r],j)=>`<div class="row"><span>Set ${j+1}</span><strong>${methodLabel(state.pendingMethods?.[detailId(e)]?.[j])} ${weightText(w)} × ${r} reps</strong></div>`).join('')}
     </div>`:''}
     ${previous?`<p class="hint">Last time · ${summary(previous)}</p>`:''}
   `,data=>{
-    const finished=trackSet(state,e,day(),week(),+data.get('kg'),+data.get('reps'),data.has('hold'));
+    const finished=storeLiveSet(e,data);if(finished==null)return;
+    forgetForm();
     if(finished) {recordRir(e,data);afterLift(e,false);}
     persistTraining();render();
     const j=partnerIndex(e);
@@ -111,18 +112,20 @@ function train(index) {
     if(finished) liftComplete(index);
     else train(index);
   });
+  bindMethods();rememberForm('set-'+detailId(e)+'-'+n);
   dialog.classList.toggle('one-hand',!!prefs.oneHand);
+  dialog.classList.toggle('immersive',!!prefs.full);
   $('#auto-rest').onchange=event=>setLiftRest(e,event.target.value);
   for(const button of dialog.querySelectorAll('.stepper button')) {
     button.onclick=()=>{
       const input=button.parentElement.querySelector('input');
       const sign=button.dataset.action.startsWith('increase')?1:-1;
-      input.value=round(Math.max(0,Math.min(+input.max,+input.value+sign*Number(input.dataset.delta))));
+      input.value=round(Math.max(0,Math.min(+input.max,+input.value+sign*Number(input.dataset.delta))));input.dispatchEvent(new Event("input",{bubbles:true}));
     };
   }
   for(const input of dialog.querySelectorAll('.stepper input')) input.onfocus=()=>input.select();
   if(n) $('dialog [data-action="undo-set"]').onclick=()=>{
-    saved.pop();
+    saved.pop();state.pendingMethods?.[detailId(e)]?.pop();
     if(!saved.length) clearDraft(state,e,week());
     skipRest();persistTraining();render();train(index);
   };

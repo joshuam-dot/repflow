@@ -51,8 +51,8 @@ function downloadBlob(blob,name) {
   setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
 function csvExport() {
-  const rows=[['Date','Program days','Week','Day','Exercise','Muscle','Set','Kg','Reps','Rating','Final set RIR','Repeat']];
-  for(const r of state.history) r.weights.forEach((kg,i)=>rows.push([dayOf(r),r.split,r.week,r.day+1,r.name,muscles[r.muscle],i+1,kg,r.reps[i],r.rating||'',i===r.weights.length-1?r.rir??'':'',r.hold?'Yes':'No']));
+  const rows=[['Date','Program days','Week','Day','Exercise','Muscle','Set','Kg','Reps','Rating','Final set RIR','Repeat','Set type','Left kg','Left reps','Right kg','Right reps']];
+  for(const r of state.history) r.weights.forEach((kg,i)=>rows.push([dayOf(r),r.split,r.week,r.day+1,r.name,muscles[r.muscle],i+1,kg,r.reps[i],r.rating||'',i===r.weights.length-1?r.rir??'':'',r.hold?'Yes':'No',r.methods?.[i]?.kind||'standard',...['left','lr','right','rr'].map(f=>r.methods?.[i]?.[f]??'')]));
   const cell=x=>{
     let s=String(x);
     if(/^[\s\uFEFF]*[=+@-]/.test(s)||/^[\t\r\n]/.test(s))s="'"+s;
@@ -65,18 +65,24 @@ function editHistory(i) {
   modal('Edit history',`<p>${esc(r.name)} · Week ${r.week} · Day ${r.day+1}</p>
     <label>Training date<input name="date" type="date" value="${dayOf(r)}" max="${dateKey()}" required></label>
     ${r.weights.map((kg,j)=>`<div class="line edit-set"><b>Set ${j+1}</b><label>kg${number('kg'+j,kg,0,2000,.01)}</label><label>Reps${number('n'+j,r.reps[j],0,999)}</label></div>`).join('')}
-    ${rirControl(r.rir)}<label>Rating<select name="rating"><option value="">Unrated</option>${ratings.map(x=>'<option '+(r.rating===x?'selected':'')+'>'+x+'</option>').join('')}</select></label>
+    ${editSpecial(r)}${rirControl(r.rir)}<label>Rating<select name="rating"><option value="">Unrated</option>${ratings.map(x=>'<option '+(r.rating===x?'selected':'')+'>'+x+'</option>').join('')}</select></label>
     <label class="checkbox"><input name="hold" type="checkbox" ${r.hold?'checked':''}> Repeat this effort</label>
-    <p>Changing a past result recalculates future targets and records.</p>${submit('Update history')}`,data=>{
+    <p>Changing a past result recalculates future targets and records.</p>${submit('Update history')}${btn('history-delete','Move lift to bin','danger wide')}`,data=>{
       const before=structuredClone(state);
       if(r!==state.history[i])return;
       if(dayOf(r)!==data.get('date')) r.time=Math.min(Date.now(),localDay(data.get('date')).getTime());
       r.weights=r.weights.map((_,j)=>+data.get('kg'+j));r.reps=r.reps.map((_,j)=>+data.get('n'+j));
-      r.hold=data.has('hold');
+      updateMethods(r,data);r.hold=data.has('hold');
       if(data.get('rating'))r.rating=data.get('rating');else delete r.rating;
       if(data.get('rir'))r.rir=+data.get('rir');else delete r.rir;
-      save('History updated',before);
+      forgetForm();save('History updated',before);
     });
+  rememberForm('history-'+detailId(r,r.week));
+  $('[data-action="history-delete"]').onclick=()=>modal('Move to deleted lifts?',`<p>${esc(r.name)} · Week ${r.week}. Future targets will recalculate.</p>${submit('Confirm removal')}`,()=>{
+    const before=structuredClone(state);recycleLift(r);state.history=state.history.filter(x=>x!==r);
+    if(state.short)delete state.short[r.split+'-'+r.day+'@'+r.week];
+    save('Lift moved to bin',before);
+  });
 }
 const lockKey='repflow.screen.v1';
 function lockSettings() {
@@ -139,7 +145,7 @@ function lockScreen() {
 document.addEventListener('visibilitychange',()=>{if(document.hidden)lockScreen();});
 window.addEventListener('pagehide',lockScreen);
 window.addEventListener('storage',ev=>{if(ev.key===lockKey){if(ev.newValue)lockScreen();else{$('#privacy-screen')?.remove();document.documentElement.classList.remove('private');}}});
-const releaseKey='repflow.release.daily.1';
+const releaseKey='repflow.release.studio.1';
 const priorInstall=(()=>{try{return !!localStorage.getItem(key);}catch{return false;}})();
 function acknowledgeRelease(){
   try{localStorage.setItem(releaseKey,'seen');}catch{}
@@ -152,7 +158,9 @@ function displayRelease(){
   }catch{}
 }
 function releaseNotes() {
-  modal('What’s new',`<p class="kicker">Repflow · Daily training</p>
+  modal('What’s new',`<p class="kicker">Repflow · Training studio</p>
+    <h3>New this release</h3><p>Open Insights for coaching reviews, training analysis and transformation reports. Use Program to customise blocks and gym equipment. Choose set types during a workout.</p>
+    <p>Nutrition now includes South African products, recipes, barcode lookup and pantry tools. Settings adds appearance controls, encrypted transfers and a deleted lifts bin.</p>
     <h3>Workout</h3><p>Daily check-ins, reordering, quick rep corrections, smart rest, reps in reserve and return mode. Try one-handed mode under Coaching & equipment.</p>
     <h3>Insights</h3><p>Trends, monthly reports, goal forecasts, milestones, personal records and photo comparisons.</p>
     <h3>Nutrition</h3><p>Personal targets, meals, shopping lists, weight, sleep and water.</p>

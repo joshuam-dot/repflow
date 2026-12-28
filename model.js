@@ -104,12 +104,17 @@ function workout(state, day, week) {
     return [main, ...extras].map(e => ({...e, step: state.steps[e.id] ?? e.step}));
   });
 }
+function workingResult(r) {
+  if(!r?.methods)return r;
+  const use=r.weights.map((_,i)=>i).filter(i=>!['skip','drop'].includes(r.methods[i]?.kind));
+  return use.length?{...r,weights:use.map(i=>r.weights[i]),reps:use.map(i=>r.reps[i])}:null;
+}
 function records(state, id, week) {
   let previous, current;
   for (const entry of state.history) {
     if (entry.id !== id) continue;
     if (entry.week === week) current = entry;
-    if (entry.week < week && (!previous || entry.week > previous.week)) previous = entry;
+    if (entry.week < week && (!entry.methods || workingResult(entry)) && (!previous || entry.week > previous.week)) previous = entry;
   }
   return {previous, current};
 }
@@ -127,6 +132,7 @@ function draftSets(state,ex,week) {
   return state.drafts?.[ex.id+'@'+week] || [];
 }
 function clearDraft(state,ex,week) {
+  if(state.pendingMethods)delete state.pendingMethods[ex.id+'@'+week];
   if (!state.drafts) return;
   delete state.drafts[ex.id+'@'+week];
   if (!Object.keys(state.drafts).length) delete state.drafts;
@@ -203,5 +209,5 @@ function liftMilestones(history,id,week) {
     Math.max(...r.reps)===Math.max(...current.reps) && Math.min(...r.reps)===Math.min(...current.reps));
   return {record,best,prior,plateau:flat && current.week>=week-1};
 }
-if (typeof module !== 'undefined') module.exports = {plans, fresh, workout, logResult, recommendation, records, calendar, trackSet, draftSets, trainingStats,plateLoad,liftMilestones};
+if (typeof module !== 'undefined') module.exports = {plans, fresh, workout, logResult, recommendation, workingResult, records, calendar, trackSet, draftSets, trainingStats,plateLoad,liftMilestones};
 

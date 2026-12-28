@@ -62,7 +62,7 @@ function suggestedRest(e) {
   return prev?.rating==='Failed'||prev?.rating==='Difficult'||prev?.rir===0?(base>=120?180:120):prev?.rating==='Easy'?Math.max(60,base-30):base;
 }
 function selectedRest(e) {
-  return prefs.rest?.[e.id]??(prefs.autoSmart?'smart':(prefs.restDefault??(automaticRest?duration:0)));
+  return prefs.weekRest?.[detailId(e)]??prefs.rest?.[e.id]??(prefs.autoSmart?'smart':(prefs.restDefault??(automaticRest?duration:0)));
 }
 function restSeconds(e) {
   const s=selectedRest(e);
@@ -75,6 +75,7 @@ function restSelect(e) {
   ${[0,...restOptions].map(t=>`<option value="${t}" ${s===t?'selected':''}>${t?t+' sec':'Off'}</option>`).join('')}</select></div>`;
 }
 function setLiftRest(e,value) {
+  if(prefs.weekRest)delete prefs.weekRest[detailId(e)];
   prefs.restDefault??=automaticRest?duration:0;
   (prefs.rest??={})[e.id]=value==='smart'?value:+value;
   storePrefs();
@@ -154,6 +155,7 @@ function reviewDay() {
       const e=session()[i],{previous,current}=records(state,e.id,week()),t=targetFor(e,previous),advice=liftAdvice(e);
       return `<div class="plan-item"><b>${esc(e.name)}</b><p>Last · ${previous?summary(previous):'No earlier log'}</p>
         <strong>${current?'Logged · '+summary(current):t?'Target · '+weightText(t.kg)+' × '+t.reps+(t.manual?' · check equipment':''):'Set starting weight · '+range(e)+' reps'}</strong>
+        ${!current&&t?'<p class="hint">'+odds(e,t,week())+'</p>':''}
         ${advice?'<p class="tip">'+esc(advice)+'</p>':''}</div>`;
     }).join('')}
     <h3>Return after a break</h3>
@@ -172,6 +174,6 @@ function dailyAction(action,arg,extra) {
   }
   if(action==='fewer') {
     const input=arg==='live'?$('#live-reps'):$('[name="rep'+arg+'"]');
-    input.value=Math.max(0,+input.value-Number(extra));
+    input.value=Math.max(0,+input.value-Number(extra));input.dispatchEvent(new Event('input',{bubbles:true}));
   }
 }

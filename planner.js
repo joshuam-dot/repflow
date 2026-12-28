@@ -37,7 +37,7 @@ function reminderStrip() {
   const report=sunday&&w?weeklyData(w):null;
   return `<div class="notices">
     ${item?btn('due',icon('calendar-days',16)+(item.missed?'Moved to today':item.date===dateKey()?'Due today':dayLabel(item.date))+' · '+nameOfDay(item.d)+' · W'+item.w+icon('arrow-right',15),'toolbtn'):''}
-    ${report?btn('weekly',icon('activity',16)+'Sunday report · '+report.done+'/'+split()+' workouts · '+fmtKg(report.total)+icon('arrow-right',15),'toolbtn'):''}
+    ${report?btn('weekly-coach',icon('activity',16)+'Sunday report · '+report.done+'/'+split()+' workouts · '+fmtKg(report.total)+icon('arrow-right',15),'toolbtn'):''}
   </div>`;
 }
 function planningPanel() {

@@ -35,8 +35,18 @@ function gearWeight(gear,kg) {
   return round(min+Math.max(0,Math.floor((Math.min(kg,max)-min+.000001)/step))*step);
 }
 function targetFor(ex,r,w=week()) {
+  const original=r;
+  if(r?.methods)r=workingResult(r)||workingResult(records(state,ex.id,r.week).previous);
+  if(!r&&ex.from&&ex.startKg!=null){
+    const kg=gearWeight(gearFor(ex),ex.startKg);
+    const manual=kg>ex.startKg||kg===0&&ex.startKg>0;
+    return {kg:manual?ex.startKg:kg,reps:ex.low,manual,why:manual?'Check available equipment':'Starting load • build reps'};
+  }
+  if(!r&&original)return {kg:0,reps:ex.low,manual:true,why:'No working load • choose a start weight'};
   const gear=gearFor(ex);
-  const e=gear?{...ex,step:gear.step}:ex;
+  const e={...ex,step:gear?.step??ex.step};
+  const learned=learnedStep(e,w);
+  if(prefs.learned && learned && !gear && !state.steps[e.id])e.step=learned;
   const t=recommendation(e,r);
   if(!t) return null;
   const kg=Math.min(...r.weights),reps=Math.min(...r.reps);
@@ -46,11 +56,14 @@ function targetFor(ex,r,w=week()) {
     if(r.rating==='Failed') Object.assign(t,{kg:round(Math.max(0,kg-e.step)),reps:e.low,why:'Failed • ease back one step'});
     if(r.rating==='Easy' && reps<e.high) Object.assign(t,{reps:Math.min(e.high,reps+2),why:'Easy • build up to two reps'});
   }
+  if(r.reps.length<e.sets && valid && (t.kg>kg||t.reps>reps))Object.assign(t,{kg,reps:Math.min(reps,e.high),why:'Incomplete working sets • repeat load'});
+  if(t.kg>kg && learned && !gear && !state.steps[e.id])t.why='Learned step • +'+learned+' kg';
   if(w===week() && prefs.returnMode?.[clockId()] && kg>0 && !draftSets(state,ex,week()).length) {
     const load=round(Math.floor((kg*.9+.000001)/e.step)*e.step);
     if(load>0) Object.assign(t,{kg:Math.min(load,t.kg),reps:e.low,why:'Return mode • lighter starting load'});
     else Object.assign(t,{manual:true,why:'Return mode • check available load'});
   }
+  applyCoaching(t,e,r,w,kg);
   if(t.kg>2000) Object.assign(t,{kg,reps:Math.min(reps,e.high),why:'Log limit • repeat this effort'});
   if(gear && (t.kg>0 || (kg>0 && gear.min>0))) {
     const load=t.kg===0?gear.min:gearWeight(gear,t.kg);
@@ -81,7 +94,7 @@ function coachFields(e) {
     <label>Superset with<select name="pair"><option value="">No superset</option>${session().filter(x=>x.id!==e.id).map(x=>`<option value="${x.id}" ${state.pairs?.[e.id]===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
     <p class="hint">Start workout to alternate sets. Choosing a new partner replaces previous pairings for both lifts.</p>
     <label>Strength goal (kg)<input type="number" inputmode="decimal" min="0.01" max="2000" step=".01" name="goal" placeholder="Optional" value="${state.goals?.[e.id]??''}"></label>
-    ${g?`<label class="checkbox"><input type="checkbox" name="gear" ${gear?'checked':''}> Match equipment at ${esc(g.name)}</label>
+    ${g?`<label>Machine and seat · ${esc(g.name)}<input name="seat" maxlength="120" value="${esc(g.seats?.[e.id]||"")}"></label><label>Equipment type<select name="kit-type">${equipment.map(t=>`<option ${(g.types?.[e.name]||equipmentType(e.name))===t?"selected":""}>${t}</option>`).join("")}</select></label><label class="checkbox"><input type="checkbox" name="gear" ${gear?'checked':''}> Match equipment at ${esc(g.name)}</label>
       <div class="fields"><label>Min kg${number('gmin',gear?.min??0,0,2000,.01)}</label><label>Step kg${number('gstep',gear?.step??e.step,.01,2000,.01)}</label><label>Max kg${number('gmax',gear?.max??200,0,2000,.01)}</label></div>`:'<p class="hint">Add a gym under Settings → Coaching to limit targets to its available weights.</p>'}`;
 }
 function setGoal(id,value) {
@@ -95,6 +108,7 @@ function saveCoachFields(e,data) {
     if(max<min || max===0) { $('#error').textContent='Check minimum and maximum kg.';return false; }
     g.gear[e.id]={min,max,step};
   } else if(g) delete g.gear[e.id];
+  if(g){(g.seats??={})[e.id]=data.get('seat');(g.types??={})[e.name]=data.get('kit-type');}
   prefs.notes[e.id]=data.get('note').trim();
   storePrefs();
   setGoal(e.id,data.get('goal'));
@@ -103,7 +117,8 @@ function saveCoachFields(e,data) {
 }
 function exerciseHint(e) {
   const other=session()[partnerIndex(e)];
-  return (other?`<div class="superset">Superset · ${esc(other.name)}</div>`:'')+
+  const seat=gymProfile()?.seats?.[e.id];
+  return moveInfo(e)+(seat?'<div class="lift-note">'+esc(seat)+'</div>':'')+(other?`<div class="superset">Superset · ${esc(other.name)}</div>`:'')+
     (prefs.notes[e.id]?`<div class="lift-note">${esc(prefs.notes[e.id])}</div>`:'');
 }
 function warmup(e) {
@@ -122,7 +137,7 @@ function warmup(e) {
       const kg=gearWeight(gear||{min:0,max:2000,step},+input.value*ratio);
       if(!kg || kg>=+input.value || used.has(kg)) return '';
       used.add(kg);
-      return `<div class="target"><span>Warm-up ${used.size}</span><strong>${kg} kg × ${[8,5,3][i]} reps</strong></div>`;
+      return `<div class="target">${warmCheck(e,kg,used.size)}<strong>${kg} kg × ${[8,5,3][i]} reps</strong></div>`;
     }).join('');
     $('#ramp').innerHTML=input.value && input.checkValidity()?rows||'<p>No lighter load available. Use an easy unloaded variation if appropriate.</p>':'<p>Enter a working weight to see the ramp.</p>';
   }
@@ -166,6 +181,7 @@ function coaching() {
     ${check('adaptive','Adapt targets to difficulty')}
     <p class="hint">Easy adds up to two reps within the range. Perfect follows the guide. Difficult repeats the effort. Failed steps down. Actual misses, mixed loads and manual repeats keep their usual rules. Ratings are optional.</p>
     <h3>During workouts</h3>
+    ${check('learned','Learn weight steps from successful increases')}<p class="hint">Requires at least two successful increases of the same size and 70% success. Manual steps and gym settings take priority.</p>
     ${check('oneHand','One-handed workout mode')}
     ${check('autoSmart','Smart rest by default')}
     <p class="hint">Smart rest uses rep range and your last difficulty or reps in reserve. Choose a rest time while logging to override it for that exercise.</p>
@@ -178,7 +194,7 @@ function coaching() {
     <label>Or create a gym<input name="newgym" maxlength="40" placeholder="Gym name"></label>
     <p class="hint">Select a gym, then set the minimum, step and maximum in each exercise menu. Settings stay on this device.</p>
     ${submit('Save preferences')}`,data=>{
-      for(const key of ['awake','sound','buzz','adaptive','oneHand','autoSmart']) prefs[key]=data.has(key);
+      for(const key of ['awake','sound','buzz','adaptive','oneHand','autoSmart','learned']) prefs[key]=data.has(key);
       if(prefs.sound) enableSound();
       const name=data.get('newgym').trim();
       prefs.gym=data.get('gym');

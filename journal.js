@@ -4,12 +4,11 @@
 let journalDB,photoURLs=[];
 function openJournalDB() {
   if(!journalDB) journalDB=new Promise((resolve,reject)=>{
-    const request=indexedDB.open('repflow.device-journal.v1',1);
+    const request=indexedDB.open('repflow.device-journal.v1',2);
     request.onupgradeneeded=()=>{
-      request.result.createObjectStore('measurements');
-      request.result.createObjectStore('photos');
+      for(const name of ['measurements','photos','illustrations']) if(!request.result.objectStoreNames.contains(name))request.result.createObjectStore(name);
     };
-    request.onsuccess=()=>resolve(request.result);
+    request.onsuccess=()=>{request.result.onversionchange=()=>request.result.close();resolve(request.result);};
     request.onerror=()=>reject(request.error);
   });
   return journalDB;
@@ -41,6 +40,7 @@ async function journalAction(action) {
     modal('Body journal',`${journalWarning}
       ${btn('measure',icon('plus')+'Log measurements','primary wide')}
       ${btn('gallery',icon('book-open')+'Progress photos','secondary wide')}
+      ${btn("transformation","Transformation & PDF","secondary wide")}
       ${btn('body-trends','Measurement trends','secondary wide')}
       ${entries.map(({date,values},j)=>`<div class="journal-entry"><div class="row"><h3>${esc(date)}</h3>${btn('edit-measure:'+j,icon('pencil',16),'icon','Edit measurements')}</div>
         ${values.map((v,i)=>v?`<div class="row"><span>${measureNames[i]}</span><strong>${esc(v)}</strong></div>`:'').join('')}</div>`).join('')}`);
@@ -73,27 +73,29 @@ async function gallery() {
   const keys=(await journalStore('photos','getAllKeys')).reverse();
   modal('Progress photos',`${journalWarning}
     <label>Photo date<input type="date" name="date" required value="${dateKey()}" max="${dateKey()}"></label>
-    <label>Choose a photo<input type="file" name="photo" required accept="image/jpeg,image/png,image/webp"></label>
-    ${submit('Save to this device')}${keys.length>=2?btn('compare-photos','Compare side by side','secondary wide'):''}
+    ${imageGuide()}<label>Choose a photo<input type="file" name="photo" required accept="image/jpeg,image/png,image/webp"></label>
+    ${submit('Save to this device')}${keys.length>=2?btn('compare-photos','Compare side by side','secondary wide')+btn('wipe','Before & after slider','secondary wide'):''}
     <div class="gallery">${keys.map((key,i)=>`<div><img loading="lazy" alt="Progress photo ${i+1}"><div class="row"><span></span>${btn('remove-photo:'+i,icon('trash-2',16),'icon','Delete photo')}</div></div>`).join('')}</div>`,async data=>{
       const file=data.get('photo');
       if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>25000000) return $('#error').textContent='Choose a JPG, PNG or WebP under 25 MB.';
       const submitButton=dialog.querySelector('[type=submit]');
       submitButton.disabled=true;
       try {
-        await journalStore('photos','put',{file,date:data.get('date')},Date.now());
+        await journalStore('photos','put',{file,date:data.get('date'),view:data.get('view')},Date.now());
+        prefs.photoMonth=monthKey();storePrefs();render();
         if(dialog.open && submitButton.isConnected) await gallery();
       } catch {submitButton.disabled=false;journalError();}
     });
   dialog.onclose=()=>{hidePhotos();dialog.onclose=null;};
+  setupGuide();
   const cells=[...dialog.querySelectorAll('.gallery>div')];
   for(const [i,cell] of cells.entries()) {
-    const {file,date}=await journalStore('photos','get',keys[i]);
+    const {file,date,view}=await journalStore('photos','get',keys[i]);
     if(!cell.isConnected||!dialog.open) break;
     const url=URL.createObjectURL(file);photoURLs.push(url);
     const image=cell.querySelector('img');image.src=url;
     image.onclick=()=>cell.classList.toggle('large');
-    cell.querySelector('span').textContent=date;
+    cell.querySelector('span').textContent=date+(view?' · '+view:'');
     cell.querySelector('button').onclick=()=>confirmJournalDelete('photos',keys[i],'gallery');
   }
 }

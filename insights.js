@@ -4,7 +4,7 @@ let viewedWeek=0,heatOffset=0;
 const fmtKg=n=>round(n).toLocaleString('en-GB')+' kg';
 const latestWeek=()=>state.history.reduce((w,r)=>r.split===split()?Math.max(w,r.week):w,0);
 const estimate=r=>Math.max(0,...r.reps.map((n,i)=>n>0&&n<=10?round(r.weights[i]*(n===1?1:1+n/30)):0));
-const tonnage=r=>r.reps.reduce((s,n,i)=>s+n*r.weights[i],0);
+const tonnage=r=>r.reps.reduce((s,n,i)=>{const m=r.methods?.[i];return s+(m?.kind==='sides'?m.left*m.lr+m.right*m.rr:n*r.weights[i]);},0);
 const percent=n=>(n>0?'+':'')+round(n*100)+'%';
 function weeklyData(w) {
   const rows=state.history.filter(r=>r.split===split()&&r.week===w);
@@ -54,7 +54,7 @@ function reportPanel(w,report) {
 function volumePanel(volume) {
   const peak=Math.max(1,...volume.map(v=>v.sets));
   return `<section class="panel"><h2>Volume by muscle</h2><p>Week ${viewedWeek} · primary muscle only</p>
-    ${volume.map((v,i)=>`<div class="volume-row"><span>${muscles[i]}</span><progress value="${v.sets}" max="${peak}"></progress><b>${v.sets} sets</b><span>${fmtKg(v.kg)}</span></div>`).join('')}
+    ${volume.map((v,i)=>`<div class="volume-row"><span>${muscles[i]}</span><progress value="${v.sets}" max="${peak}"></progress><b>${v.sets}${prefs.volumeGoals?.[split()]?.[i]!=null?'/'+prefs.volumeGoals[split()][i]:''} sets</b><span>${fmtKg(v.kg)}</span></div>`).join('')}
     <p class="hint">Logged kg × reps. Uses added weight for bodyweight lifts and per-hand values for dumbbells. Missed sets count as zero.</p></section>`;
 }
 function strengthHistory(rows) {
@@ -84,7 +84,7 @@ function goalPanel() {
       const name=rows[0]?.name||session(+id[2]).find(e=>e.id===id)?.name||state.accessories.find(e=>e.id===id)?.name||[plans[split()][+id[2]][+id[4]].name,...plans[split()][+id[2]][+id[4]].alternatives][+id[6]]||'Exercise';
       const best=trainingStats(rows).best?.kg||0;
       return `<div class="goal-row"><div class="row"><b>${esc(name)} · D${+id[2]+1}</b>${btn('goal:'+goals.findIndex(g=>g[0]===id),icon('pencil',16),'icon','Edit goal')}</div>
-        <progress max="${target}" value="${Math.min(best,target)}"></progress><p>${best>=target?'Reached · ':''}${best} / ${target} kg</p><p class="hint">${esc(goalForecast(id,target))}</p></div>`;
+        <progress max="${target}" value="${Math.min(best,target)}"></progress><p>${best>=target?'Reached · ':''}${best} / ${target} kg</p><p class="hint">${esc(goalForecast(id,target))}</p>${paceRange(id,target)}</div>`;
     }).join('')||'<p>Set a milestone for your heaviest successful set.</p>'}</section>`;
 }
 function goalEditor(i) {
@@ -114,11 +114,11 @@ function heatPanel() {
       return btn('heat-day:'+localDay(key).getTime(),i+1,(n>=12?'hot':n?'warm':'')+(key===dateKey()?' today':''),key+' · '+n+' sets',!n);
     }).join('')}</div><p class="hint">Tap a training day for details. Bright orange marks 12+ completed sets.</p></section>`;
 }
-function musclePanel() {
+function musclePanel(focus=-1) {
   const today=dateKey();
   const last=muscles.map((_,i)=>state.history.reduce((a,r)=>r.muscle===i&&r.reps.some(Boolean)?Math.max(a,r.time):a,0));
   const age=last.map(t=>t?Math.round((localDay(today)-localDay(dateKey(new Date(t))))/86400000):Infinity);
-  const hue=i=>age[i]===0?'#ff713b':age[i]<=2?'#ffbf73':age[i]<=6?'#77cfb5':'#484b54';
+  const hue=i=>focus>=0?(i===focus?'#ff7847':'#464a53'):age[i]===0?'#ff713b':age[i]<=2?'#ffbf73':age[i]<=6?'#77cfb5':'#484b54';
   const person=back=>{
     const segments=back?[
       [3,'M0 21L16 25 14 44 9 58 0 65Z'],[2,'M17 34Q26 30 25 40L28 51 22 53 17 43Z'],
@@ -128,18 +128,23 @@ function musclePanel() {
       [8,'M1 43L10 42 8 61 1 67Z'],[5,'M2 72L15 66Q20 81 14 103L7 104Z']
     ];
     segments.push([1,'M12 25Q24 21 25 34L17 36Z']);
-    const half=`<path fill="#33363e" d="M0 16L5 16 6 21 20 25Q26 27 26 41L29 53 32 72 35 79 29 84 27 76 26 69 20 54 16 46 13 58 17 74 18 89 15 106Q19 119 14 133L14 140 18 145 7 145 7 135 5 116 5 106 1 81 0 79Z"/>${segments.map(([i,d])=>`<path fill="${hue(i)}" d="${d}"/>`).join('')}`;
+    const half=`<path fill="#33363e" d="M0 16L5 16 6 21 20 25Q26 27 26 41L29 53 32 72 35 79 29 84 27 76 26 69 20 54 16 46 13 58 17 74 18 89 15 106Q19 119 14 133L14 140 18 145 7 145 7 135 5 116 5 106 1 81 0 79Z"/>${segments.map(([i,d])=>`<path data-muscle="${i}" fill="url(#shade-${i})" d="${d}"><title>${muscles[i]}</title></path>`).join('')}`;
     return `<g transform="translate(${back?124:39} 2)" stroke="#191a1e" stroke-width=".85"><ellipse cy="11" rx="8.5" ry="10" fill="#484b54"/>${half}<g transform="scale(-1 1)">${half}</g></g>`;
   };
+  if(focus>=0)return `<div class="exercise-focus"><svg viewBox="0 0 164 152" role="img" aria-label="${muscles[focus]}">${(person(false)+person(true)).replace(/data-muscle="(\d+)" fill="url\(#shade-\d+\)"/g,(_,n)=>'fill="'+hue(+n)+'"')}</svg><span>Primary muscle<b>${muscles[focus]}</b></span></div>`;
   return `<section class="panel"><h2>Muscle recovery</h2><p>Time since last training · both splits</p>
-    <svg class="anatomy" viewBox="0 0 164 152" role="img" aria-label="Front and back muscle activity">${person(false)}${person(true)}</svg>
-    <div class="legend">${muscles.map((m,i)=>`<div><i style="background:${hue(i)}"></i>${m}<strong>${last[i]?age[i]===0?'Today':age[i]+'d':'—'}</strong></div>`).join('')}</div>
+    <div class="anatomy-stage"><svg class="anatomy" viewBox="0 0 164 152" role="img" aria-label="Front and back muscle activity">
+      <defs>${muscles.map((_,i)=>`<radialGradient id="shade-${i}" cx=".4" cy=".36" r=".8"><stop stop-color="${hue(i)}"/><stop offset=".64" stop-color="${hue(i)}" stop-opacity=".82"/><stop offset="1" stop-color="#28232a"/></radialGradient>`).join('')}</defs>
+      ${person(false)}${person(true)}</svg></div>
+    <p class="hint">Tap a muscle to see its training graph. Slide to turn the diagram.</p><input type="range" min="-55" max="55" value="0" aria-label="Rotate diagram" id="turn-map">
+    <div class="legend">${muscles.map((m,i)=>`<button data-action="muscle:${i}"><i style="background:${hue(i)}"></i>${m}<strong>${last[i]?age[i]===0?'Today':age[i]+'d':'—'}</strong></button>`).join('')}</div>
     <p class="hint">Shows recent work for primary muscles only. Colour reflects time since training, not readiness to lift.</p></section>`;
 }
 function insightsPage() {
   viewedWeek=viewedWeek||latestWeek()||week();
   const report=weeklyData(viewedWeek);
   return `<div class="sectiontitle"><h1>Insights</h1>${switches()}</div>
+    <div class="analysis-links">${btn("weekly-coach",icon("zap",16)+"Weekly review","toolbtn")}${btn("muscle:0",icon("activity",16)+"Training analysis","toolbtn")}${btn("year",icon("calendar-days",16)+"Year view","toolbtn")}${btn("transformation",icon("chart-no-axes-combined",16)+"Transformation","toolbtn")}</div>
     ${analysisLinks()}<div class="insight-grid"><div>${reportPanel(viewedWeek,report)}${goalPanel()}${comparePanel()}</div>
     <div>${volumePanel(report.volume)}${musclePanel()}</div>
     <div><section class="panel journal"><h2>Body journal</h2><p>Measurements and progress photos stay on this device.</p>${btn('journal',icon('book-open',16)+'Open journal','secondary wide')}</section>${heatPanel()}</div></div>`;
