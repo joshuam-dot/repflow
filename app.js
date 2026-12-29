@@ -539,6 +539,7 @@ document.addEventListener('click',event=>{
     case 'routine-day':return routineDay(i);
     case 'revise':return reviseLift(e);
     case 'distribute':return distribute(e);
+    case 'accessory-groups':return accessoryGroups();
     case 'carry':return carryOver();
     case 'pauses':return managePauses();
     case 'strategy':return progressionPanel(e);
