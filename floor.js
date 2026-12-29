@@ -85,7 +85,11 @@ function machineMatches(e,r){
   if(!cfg?.separate)return !prefs.gymSpecific?.[e.id]||(r.gymId||'')===(prefs.gym||'');
   return (r.gymId||'')===(prefs.gym||'')&&(prefs.configByResult?.[detailId(r,r.week)]||'')===(cfg.setup||'');
 }
-const pairFactor=e=>prefs.pairEntry?.[e.id]===2?2:1;
+function assistanceEntry(e){
+  const w=week(),logged=state.history.find(r=>r.id===e.id&&r.week===w);
+  return logged?logged.loadMode==='assisted':loadRule(e,w).mode==='assisted';
+}
+const pairFactor=e=>prefs.pairEntry?.[e.id]===2&&!assistanceEntry(e)?2:1;
 const entryLoad=(e,kg)=>kg===''?'':displayLoad(kg*pairFactor(e));
 const readLoad=(e,v)=>round(inputLoad(+v)/pairFactor(e));
 const eachLabel=e=>pairFactor(e)===2?'Combined pair':prefs.pairEntry?.[e.id]===1?'Per hand':'Weight';

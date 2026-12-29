@@ -51,8 +51,12 @@ function downloadBlob(blob,name) {
   setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
 function csvExport() {
-  const rows=[['Date','Program days','Week','Day','Exercise','Muscle','Set','Kg','Reps','Rating','Final set RIR','Repeat','Set type','Left kg','Left reps','Right kg','Right reps']];
-  for(const r of state.history) r.weights.forEach((kg,i)=>rows.push([dayOf(r),r.split,r.week,r.day+1,r.name,muscles[r.muscle],i+1,kg,r.reps[i],r.rating||'',i===r.weights.length-1?r.rir??'':'',r.hold?'Yes':'No',r.loadMode||r.methods?.[i]?.kind||'standard',...['left','lr','right','rr'].map(f=>r.methods?.[i]?.[f]??'')]));
+  const rows=[['Date','Program days','Week','Day','Exercise','Muscle','Set','Kg','Reps','Rating','Final set RIR','Repeat','Set type','Left kg','Left reps','Right kg','Right reps','Load basis','Rest before (seconds)']];
+  for(const r of state.history)r.weights.forEach((kg,i)=>{
+    const m=r.methods?.[i],basis=m?.kind==='skip'?'':r.loadMode==='assisted'?'assistance':m?.kind==='sides'?'separate sides':r.perHand?'per hand':'';
+    rows.push([dayOf(r),r.split,r.week,r.day+1,r.name,muscles[r.muscle],i+1,kg,r.reps[i],r.rating||'',i===r.weights.length-1?r.rir??'':'',r.hold?'Yes':'No',
+      m?.kind||'standard',...['left','lr','right','rr'].map(f=>m?.[f]??''),basis,r.restBefore?.[i]??'']);
+  });
   const cell=x=>{
     let s=String(x);
     if(/^[\s\uFEFF]*[=+@-]/.test(s)||/^[\t\r\n]/.test(s))s="'"+s;
@@ -63,6 +67,7 @@ function csvExport() {
 function editHistory(i) {
   const r=state.history[i];if(!r)return;
   modal('Edit history',`<p>${esc(r.name)} · Week ${r.week} · Day ${r.day+1}</p>
+    ${r.loadMode?'<p class="tip">Enter assistance weight.</p>':r.perHand?'<p class="tip">Enter the weight of one dumbbell per hand.</p>':''}
     <label>Training date<input name="date" type="date" value="${dayOf(r)}" max="${dateKey()}" required></label>
     ${r.weights.map((kg,j)=>`<div class="line edit-set"><b>Set ${j+1}</b><label>${unit()}${number('kg'+j,displayLoad(kg),0,displayLoad(2000),.01)}</label><label>Reps${number('n'+j,r.reps[j],0,999)}</label></div>`).join('')}
     ${editSpecial(r)}${rirControl(r.rir)}<label>Rating<select name="rating"><option value="">Unrated</option>${ratings.map(x=>'<option '+(r.rating===x?'selected':'')+'>'+x+'</option>').join('')}</select></label>

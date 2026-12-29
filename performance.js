@@ -1,6 +1,9 @@
 'use strict';
 function stampResult(r,old){
   recordSetup(r,old);
+  // Combined input is normalized before logging. Keep that meaning even
+  // after a settings change, without inferring it for older records.
+  if(old?old.perHand:[1,2].includes(prefs.pairEntry?.[r.id])&&loadRule(r,r.week).mode!=='assisted')r.perHand=true;
   if(old){if(old.gymId)r.gymId=old.gymId;return;}
   if(gymProfile())r.gymId=prefs.gym;
   const date=prefs.logDates?.[clockId()];

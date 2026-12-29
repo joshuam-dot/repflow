@@ -7,11 +7,33 @@ function methodLabel(m) {
   return m.kind==='sides'?'L '+displayLoad(m.left)+' '+unit()+' × '+m.lr+' · R '+displayLoad(m.right)+' '+unit()+' × '+m.rr:
     ({extra:'Extra',amrap:'AMRAP',skip:'Skipped',drop:'Drop set',fail:'Failed'})[m.kind]||'';
 }
+function loggedLoad(r,kg){
+  if(r.loadMode==='assisted')return displayLoad(kg)+' '+unit()+' assistance';
+  return weightText(kg)+(kg&&r.perHand?' per hand':'');
+}
+function loggedSetText(r,i){
+  const m=r.methods?.[i],reps=r.reps[i],label=methodLabel(m);
+  if(m?.kind==='skip')return label;
+  if(m?.kind==='sides')return (r.loadMode==='assisted'?'Assistance · ':'')+label;
+  const type=label||(!reps?'Missed':'');
+  return (type?type+' · ':'')+loggedLoad(r,r.weights[i])+' × '+reps;
+}
 function extendedSummary(r) {
-  return r.weights.map((kg,i)=>{
-    const m=r.methods[i],label=methodLabel(m);
-    return m?.kind==='skip'||m?.kind==='sides'?label:(label?label+' ':'')+displayLoad(kg)+' × '+r.reps[i];
-  }).join(' · ');
+  return r.weights.map((_,i)=>loggedSetText(r,i)).join(' · ');
+}
+function viewLoggedSets(index){
+  const r=state.history[index];if(!r)return;
+  const lines=r.weights.map((kg,i)=>{
+    const kind=r.methods?.[i]?.kind;
+    const pair=r.perHand&&kg>0&&kind!=='skip'&&kind!=='sides'&&!r.loadMode;
+    const rest=r.restBefore?.[i];
+    const info=[pair?displayLoad(kg*2)+' '+unit()+' combined':'',rest?'Rest before · '+clockFormat(rest*1000):''].filter(Boolean);
+    return '<li><span>Set '+(i+1)+'</span><div><b>'+esc(loggedSetText(r,i))+'</b>'+
+      (info.length?'<small>'+info.join('<br>')+'</small>':'')+'</div></li>';
+  }).join('');
+  modal(r.name,'<p>'+r.split+'-day · Week '+r.week+' · Day '+(r.day+1)+' · '+dayOf(r)+'</p>'+
+    '<ol class="logged-sets">'+lines+'</ol><p class="hint">Weight × reps. Rest appears only when measured.</p>'+
+    btn('close','Back to history','secondary wide'));
 }
 function validRests(value,count){
   if(!Array.isArray(value)||value.length>count||value.some((s,i)=>s!==null&&(!i||!Number.isInteger(s)||s<1||s>1800)))throw Error('Invalid measured rest');

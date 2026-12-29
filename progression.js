@@ -17,9 +17,9 @@ function loadRule(e,w){
 }
 function targetText(e,t){
   if(!t)return 'Choose first load';
-  if(t.parts?.[0]?.side)return t.parts.map(p=>methodLabel(p.side)).join(" / ");
-  if(t.parts)return t.parts.map(p=>displayLoad(p.kg)+' × '+p.reps).join(' / ')+' ('+unit()+' × reps)';
-  return (t.assisted?displayLoad(t.kg)+' '+unit()+' assistance':weightText(t.kg))+' · '+e.sets+' × '+t.reps+' reps';
+  const load=p=>loggedLoad({loadMode:p.assisted||t.assisted?'assisted':'',perHand:[1,2].includes(prefs.pairEntry?.[e.id])},p.kg);
+  if(t.parts)return t.parts.map(p=>p.side?methodLabel(p.side):load(p)+' × '+p.reps).join(' / ');
+  return load(t)+' · '+e.sets+' × '+t.reps+' reps';
 }
 // Reconstruct the stage from the last completed working sets. No separate counter
 // can drift when a workout is corrected, missed, linked or restored.

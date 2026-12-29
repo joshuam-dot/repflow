@@ -73,7 +73,8 @@ function liveTop(e,index) {
 }
 function liveSetText(e,kg,reps,assisted=false,method=null) {
   const label=methodLabel(method);
-  if(method?.kind==='skip'||method?.kind==='sides')return label;
+  if(method?.kind==='skip')return label;
+  if(method?.kind==='sides')return (assisted?'Assistance · ':'')+label;
   const load=assisted?displayLoad(kg)+' '+unit()+' assistance':
     pairFactor(e)===2?entryLoad(e,kg)+' '+unit()+' combined':
     weightText(kg)+(prefs.pairEntry?.[e.id]===1?' per hand':'');
@@ -143,7 +144,7 @@ function train(index) {
     ${target?`<p class="live-target">Target · ${esc(liveSetText(e,target.kg,target.reps,target.assisted,target.side))}${target.manual?" · check equipment":""}</p>`:''}
     <div class="live-inputs">${stepInput('kg',(loadRule(e,week()).mode==='assisted'?'Assistance':eachLabel(e))+' ('+unit()+')',entryLoad(e,kg),entryLoad(e,2000),entryLoad(e,gearFor(e)?.step||e.step))}${stepInput('reps',e.name==='Dumbbell Lunges'?'Reps per leg':'Reps',reps,999,1)}</div>
     ${n?'<button type="button" class="textbutton" id="repeat-set">Copy last set</button>':''}${setControls(e,index)}${quickReps('live')}
-    <p class="hint">Use 0 reps for a missed set. Enter added weight for bodyweight lifts, ${pairFactor(e)===2?'or both dumbbells combined.':'or weight per hand for dumbbells.'}</p>
+    <p class="hint">Use 0 reps for a missed set. ${assistanceEntry(e)?'Enter the machine assistance directly.':pairFactor(e)===2?'Enter both dumbbells combined.':'Enter added weight for bodyweight lifts, or weight per hand for dumbbells.'}</p>
     ${final?rirControl():''}${missChoice()}
     ${final?'<label class="checkbox"><input type="checkbox" name="hold"> Repeat instead of increasing next week</label>':''}
     <div class="live-save">${submit(icon('check',19)+(final?'Save final set':'Save set '+(n+1)))}

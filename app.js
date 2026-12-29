@@ -31,10 +31,8 @@ const countText = e => `${e.sets} ${e.sets === 1 ? 'set' : 'sets'} <span>×</spa
 const thumb = muscle => `<div role="img" aria-label="${muscles[muscle]}" class="thumb" style="background-position:${muscle % 3 * 50}% ${Math.floor(muscle / 3) * 50}%"></div>`;
 const weightText = kg => kg === 0 ? 'Bodyweight' : displayLoad(kg) + ' '+unit();
 function summary(r) {
-  if(r.loadMode)return 'Assistance · '+r.weights.map((kg,i)=>displayLoad(kg)+' × '+r.reps[i]).join(' / ')+' '+unit();
-  if(r.methods)return extendedSummary(r);
-  if (new Set(r.weights).size > 1) return r.weights.map((kg, i) => displayLoad(kg) + ' × ' + r.reps[i]).join(' · ') + ' ('+unit()+' × reps)';
-  return weightText(r.weights[0]) + ' · ' + (new Set(r.reps).size > 1 ? r.reps.join('/') : r.reps.length + ' × ' + r.reps[0]) + ' reps';
+  if(r.methods?.some(Boolean)||new Set(r.weights).size>1||r.reps.includes(0))return extendedSummary(r);
+  return loggedLoad(r,r.weights[0])+' · '+(new Set(r.reps).size>1?r.reps.join('/'):r.reps.length+' × '+r.reps[0])+' reps';
 }
 let undoSnapshot,undoSettings;
 function toast(text, withUndo=false) {
@@ -186,14 +184,14 @@ function progressPage() {
   const options = new Map(entries.map(r=>[r.id,r.name]));
   if (!options.has(filter)) filter = '';
   const rows = entries.filter(r=>!filter || r.id===filter&&sameMachine({id:filter},r));
-  const stats=trainingStats(rows);
+  const stats=trainingStats(rows),indices=new Map(state.history.map((r,i)=>[r,i]));
   return `<div class="sectiontitle"><h1>Progress</h1>${switches()}</div>
     ${entries.length ? `<section class="panel history"><div class="row"><h2>Lift history</h2>
     <select id="filter" aria-label="Filter by exercise"><option value="">All exercises</option>${[...options].map(([id,n])=>`<option value="${id}" ${id===filter?'selected':''}>${esc(n)} · Day ${+id.split('-')[1]+1}</option>`).join('')}</select></div>
     ${btn("trends",icon("trending-up",16)+"Strength trends","textbutton")}
     ${progressChart(stats,filter)}${filter?strengthHistory(rows):""}
     <p>${rows.length} lifts · ${stats.sets} sets completed · ${stats.reps} reps</p>
-    ${rows.map(r=>`<div class="historyrow">${thumb(r.muscle)}<div class="details"><h3>${esc(r.name)}</h3><p>Week ${r.week} · ${nameOfDay(r.day)} · ${new Date(r.time).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}${r.rating?' · '+r.rating:''}${r.rir!=null?' · '+r.rir+' RIR':''}</p>${btn('edit-history:'+state.history.indexOf(r),icon('pencil',14)+'Edit','textbutton edit-link')}</div><strong>${summary(r)}</strong></div>`).join('')}</section>` :
+    ${rows.map(r=>`<div class="historyrow">${thumb(r.muscle)}<div class="details"><h3>${esc(r.name)}</h3><p>Week ${r.week} · ${nameOfDay(r.day)} · ${new Date(r.time).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}${r.rating?' · '+r.rating:''}${r.rir!=null?' · '+r.rir+' RIR':''}</p><div class="history-actions">${btn('view-sets:'+indices.get(r),'View sets','textbutton','View sets for '+r.name+' · Week '+r.week)}${btn('edit-history:'+indices.get(r),icon('pencil',14)+'Edit','textbutton edit-link','Edit '+r.name+' · Week '+r.week)}</div></div><strong>${summary(r)}</strong></div>`).join('')}</section>` :
     `<section class="panel welcome">${icon('chart-no-axes-combined',42)}<h2>Track your first lift</h2><p>Your weights, sets and reps will appear here after you log a lift.</p>${btn('workout','Open workout '+icon('arrow-right'),'primary')}</section>`}
   `;
 }
@@ -235,7 +233,7 @@ function logDialog(e) {
     ${exerciseTools(e)}${exerciseHint(e)}
     ${!current?btn('train:'+session().findIndex(item=>item.id===e.id),icon('play',15)+'Track one set at a time','track-link'):''}
     ${target?`<p class="tip">Target &nbsp; ${targetText(e,target)}</p>`:''}
-    <label id="same">${loadRule(e,week()).mode==='assisted'||current?.loadMode?'Assistance':eachLabel(e)} (${unit()})${number('kg',entryLoad(e,current?.weights[0]??''),0,entryLoad(e,2000),.01,'placeholder="Enter actual weight" autofocus')}</label>
+    <label id="same">${assistanceEntry(e)?'Assistance':current?.perHand&&pairFactor(e)===1?'Per hand':eachLabel(e)} (${unit()})${number('kg',entryLoad(e,current?.weights[0]??''),0,entryLoad(e,2000),.01,'placeholder="Enter actual weight" autofocus')}</label>
     <label class="checkbox"><input type="checkbox" id="vary" ${mixed?'checked':''}> Different weights per set</label>
     <div class="setlist">${Array.from({length:e.sets},(_,i)=>`<div class="setrow">
       <span>Set ${i+1}</span>
@@ -247,7 +245,7 @@ function logDialog(e) {
       </div>
     </div>${quickReps(i)}`).join('')}</div>
     ${editSpecial(current)}${rirControl(current?.rir)}${missChoice()}
-    <p class="hint">Enter 0 reps for a missed set. For bodyweight lifts, log only added weight. ${pairFactor(e)===2?'Enter the combined pair here. Targets and history are per hand.':'For dumbbells, enter weight per hand.'}</p>
+    <p class="hint">Enter 0 reps for a missed set. For bodyweight lifts, log only added weight. ${assistanceEntry(e)?'Enter the machine assistance directly.':pairFactor(e)===2?'Enter the combined pair here. Targets and history are per hand.':'For dumbbells, enter weight per hand.'}</p>
     <label class="checkbox"><input type="checkbox" name="hold" ${current?.hold?'checked':''}> Repeat instead of increasing next week</label>
     ${submit(current?'Update lift':'Save lift')}
     ${current?btn('delete','Remove log','danger wide'):''}
@@ -285,7 +283,7 @@ function logDialog(e) {
   toggle();
   $('#vary').onchange=toggle;
   rememberScreen('log',e);rememberForm('log-'+(pairFactor(e)===2?'pair-':'')+(prefs.pounds?'lb-':'')+detailId(e)+'-'+(current?'edit':'new'));
-  if (previous && !current) {
+  if (previous && !current && !!previous.loadMode===assistanceEntry(e)) {
     $('#same').insertAdjacentHTML('beforebegin',btn('reuse','Use last result · '+summary(previous),'reuse'));
     $('dialog [data-action="reuse"]').onclick=()=>{
       $('#vary').checked=new Set(previous.weights).size>1;
@@ -455,8 +453,8 @@ function validate(data) {
     if(typeof slot!=='string' || !id.startsWith(slot+'-a') || (until!=null && !int(until,from))) throw Error('Invalid accessory');
     return {id,slot,name,muscle,sets,low,high,step,from,until,...(startKg!=null?{startKg}:{})};
   });
-  clean.history=data.history.map(({id,name,muscle,day,week,split,weights,reps,hold,time,rating,rir,methods,loadMode,gymId,restBefore})=>({
-    id,name,muscle,day,week,split,weights,reps,hold:!!hold,time,...(typeof gymId==='string'&&/^\d{1,20}$/.test(gymId)?{gymId}:{}),...(loadMode==="assisted"?{loadMode}:{}),...(ratings.includes(rating)?{rating}:{}),...(int(rir,0,5)?{rir}:{}),...(methods?{methods:validMethods(methods,reps.length)}:{}),...(restBefore!=null?{restBefore:validRests(restBefore,reps.length)}:{})
+  clean.history=data.history.map(({id,name,muscle,day,week,split,weights,reps,hold,time,rating,rir,methods,loadMode,gymId,restBefore,perHand})=>({
+    id,name,muscle,day,week,split,weights,reps,hold:!!hold,time,...(perHand===true&&loadMode!=='assisted'?{perHand:true}:{}),...(typeof gymId==='string'&&/^\d{1,20}$/.test(gymId)?{gymId}:{}),...(loadMode==="assisted"?{loadMode}:{}),...(ratings.includes(rating)?{rating}:{}),...(int(rir,0,5)?{rir}:{}),...(methods?{methods:validMethods(methods,reps.length)}:{}),...(restBefore!=null?{restBefore:validRests(restBefore,reps.length)}:{})
   }));
   planFields(data,clean,id,int,val);
   for(const [key,sets] of Object.entries(data.drafts || {})) {
@@ -599,6 +597,7 @@ document.addEventListener('click',event=>{
     case 'records': return prHistory();
     case 'share-card': return shareWorkout();
     case 'csv': return csvExport();
+    case 'view-sets': return viewLoggedSets(i);
     case 'edit-history': return editHistory(i);
     case 'privacy': return setupPrivacy();
     case 'lock-now': return lockScreen();
