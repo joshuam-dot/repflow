@@ -229,10 +229,12 @@ function finishForecast() {
 }
 function sessionAdvice() {
   const list=session(),r=readiness();
-  const recent=state.history.filter(x=>x.split===split()&&x.reps.some(Boolean)).reduce((t,x)=>Math.max(t,x.time),0);
+  const today=dateKey();
+  const recent=state.history.filter(x=>x.split===split()&&x.week<=week()&&x.reps.some(Boolean)&&Number.isFinite(new Date(x.time).getTime())&&dayOf(x)<=today).reduce((t,x)=>Math.max(t,x.time),0);
   if(recent && Date.now()-recent>=14*86400000 && !prefs.returnMode?.[clockId()]) return 'Back after a break? Review lighter starting loads for today.';
   if(r!=null && r<50) return 'Low check-in score. Review the session or try a shorter plan.';
-  for(const e of list) {
+  for(const i of pendingOrder()) {
+    const e=list[i];
     const tip=liftAdvice(e);
     if(tip) return e.name+' · '+tip;
   }
@@ -251,21 +253,66 @@ function dailyPanel() {
     ${btn('review-day','<span>'+esc(sessionAdvice())+'</span>'+icon('chevron-right',17),'brief-link')}
   </section>`;
 }
-function reviewDay() {
-  const active=!!prefs.returnMode?.[clockId()];
-  modal('Today’s plan',`<p>${nameOfDay(day())} · Week ${week()} · ${finishForecast()}</p>
-    <p class="hint">Time uses your median minutes per set for completed sessions of this workout, or set and rest estimates until there’s enough history.</p>
-    ${queueIndices().map(i=>{
-      const e=session()[i],{previous,current}=records(state,e.id,week()),t=targetFor(e,previous),advice=liftAdvice(e);
-      return `<div class="plan-item"><b>${esc(e.name)}</b><p>Last · ${previous?summary(previous):'No earlier log'}</p>
-        <strong>${current?'Logged · '+summary(current):t?'Target · '+targetText(e,t)+(t.manual?' · check equipment':''):'Set starting weight · '+range(e)+' reps'}</strong>
+function reviewDay(initial='all') {
+  const id=clockId(),active=!!prefs.returnMode?.[id],list=session(),planned=priorityPlan();
+  const entries=localList(entryKey,{}),later=prefs.later?.[id]||[];
+  const version=(e,i,store)=>JSON.stringify([e.id,!!records(state,e.id,week()).current,draftSets(state,e,week()).length,
+    pendingInputs(e,i,store).map(x=>[x.key,x.time])]);
+  const rows=queueIndices(list).map(i=>{
+    const e=list[i],{previous,current}=records(state,e.id,week()),saved=draftSets(state,e,week()).length;
+    const links=pendingInputs(e,i,entries),review=recentComparison(e),advice=liftAdvice(e,review);
+    const t=targetFor(e,previous),prior=profileResult(e,previous,week());
+    const otherSetup=prior&&((prior.gymId||'')!==(gymProfile()?.key||'')||recordedMachine(prior)!==(prefs.fine?.[e.id]?.setup||'')||
+      !!prior.loadMode!==assistanceEntry(e)||!!prior.perHand!==(!assistanceEntry(e)&&[1,2].includes(prefs.pairEntry?.[e.id])));
+    const last=prior?[prior.id!==e.id?'Linked lift':'',otherSetup?'Different setup':'','W'+prior.week+' D'+(prior.day+1),summary(prior)].filter(Boolean).join(' · '):
+      previous?'No earlier log for this setup':'No earlier log';
+    const status=[current?'Complete':saved?saved+' of '+e.sets+' sets saved':'To do',links.length?'Unsubmitted':'',
+      !current&&later.includes(e.id)?'Later':'',!current&&!planned.includes(i)?'Outside time plan':'',e.from?'Accessory':''].filter(Boolean);
+    const target=current?'Logged · '+summary(current):saved?'Set '+(saved+1)+' · '+nextSetPreview(e):
+      t?'Target · '+targetText(e,t)+(t.manual?' · check equipment':''):'Set starting weight · '+range(e)+' reps';
+    const actions=links.length?links.map(x=>x.button).join(''):current?'':btn('train:'+i,saved?'Resume set '+(saved+1):'Start set 1','toolbtn');
+    return {i,remaining:!current,draft:!!(saved||links.length),version:version(e,i,entries),
+      html:`<div class="plan-item review-lift" data-lift="${i}">
+        <small>${status.join(' · ')}</small><h3>${esc(e.name)}</h3>
+        <p>Last · ${esc(last)}</p><strong>${esc(target)}</strong>
         ${!current&&t?'<p class="hint">'+odds(e,t,week())+'</p>':''}
-        ${advice?'<p class="tip">'+esc(advice)+'</p>':''}</div>`;
-    }).join('')}
+        <div class="review-actions">${actions}${btn('review-card:'+i,'Sets &amp; targets','toolbtn')}</div>
+        ${advice?'<p class="tip">'+esc(advice)+'</p>':''}${trendDetails(review)}</div>`};
+  });
+  const filters=[['all','All',rows.length],['remaining','Remaining',rows.filter(x=>x.remaining).length],['draft','Drafts',rows.filter(x=>x.draft).length]];
+  modal('Today’s plan',`<p>${esc(nameOfDay(day()))} · Week ${week()} · ${finishForecast()}</p>
+    <div class="review-filters" role="group" aria-label="Show lifts">${filters.map(([key,name,n])=>btn('review-filter:'+key,name+' · '+n,'toolbtn')).join('')}</div>
+    <p id="review-status" class="hint" role="status"></p>
+    <div id="review-lifts">${rows.map(x=>x.html).join('')}</div>
+    <p class="hint">Time uses your median minutes per set for completed sessions of this workout, or set and rest estimates until there’s enough history.</p>
     <h3>Return after a break</h3>
     <p>Optional 10% reduction from your previous working load, rounded down to your equipment step. Applies to unstarted lifts for this session only. Review before logging.</p>
     ${btn('return-mode',active?'Turn off return mode':'Use lighter targets today','secondary wide')}
     ${btn('order','Reorder exercises','secondary wide')}`);
+  const form=$('#dialog form'),items=[...form.querySelectorAll('.review-lift')];
+  let selected=initial;
+  function show(filter){
+    selected=filter;
+    items.forEach((item,n)=>item.hidden=filter!=='all'&&!rows[n][filter]);
+    for(const b of form.querySelectorAll('.review-filters button'))b.setAttribute('aria-pressed',String(b.dataset.action==='review-filter:'+filter));
+    const count=items.filter(x=>!x.hidden).length;
+    $('#review-status').textContent=count?count+' lift'+(count===1?'':'s')+' · '+(active?'Return mode on':'Workout order'):
+      filter==='draft'?'No saved sets in progress or unsubmitted entries.':filter==='remaining'?'No remaining lifts.':'No lifts scheduled.';
+  }
+  show(initial);
+  form.onclick=event=>{
+    const button=event.target.closest('button[data-action]');if(!button)return;
+    const [action,arg]=button.dataset.action.split(':');
+    if(action==='review-filter'){event.stopPropagation();return show(arg);}
+    if(!button.closest('.review-lift')&&!['return-mode','order'].includes(action))return;
+    if(!dialog.open||$('#privacy-screen')||$('#rf-conflict')||!currentStorage([key,coachKey]))return event.stopPropagation();
+    const i=+arg,e=session()[i];
+    if(clockId()!==id||(button.closest('.review-lift')&&(!e||version(e,i,localList(entryKey,{}))!==rows.find(x=>x.i===i)?.version))){
+      event.stopPropagation();reviewDay(selected);
+      $('#review-status').textContent='Workout changed. Review the refreshed list before continuing.';return;
+    }
+    if(action==='review-card'){event.stopPropagation();openWorkoutCard(i);}
+  };
 }
 function dailyAction(action,arg,extra) {
   if(action==='order') return queueEditor();
@@ -273,8 +320,9 @@ function dailyAction(action,arg,extra) {
   if(action==='readiness') return dailyCheck();
   if(action==='review-day') return reviewDay();
   if(action==='return-mode') {
+    const selected=$('.review-filters [aria-pressed=true]')?.dataset.action.split(':')[1];
     const modes=prefs.returnMode??={};modes[clockId()]=!modes[clockId()];
-    storePrefs();render();return reviewDay();
+    storePrefs();render();return reviewDay(selected);
   }
   if(action==='fewer') {
     const input=arg==='live'?$('#live-reps'):$('[name="rep'+arg+'"]');

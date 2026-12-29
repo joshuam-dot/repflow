@@ -50,6 +50,13 @@ main{padding-bottom:96px}
 .plan-item{padding:14px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
 .plan-item p,.food-grid .plan-item p{margin:5px 0;font-size:13px}
 .plan-item strong{color:var(--green);font-size:13px}
+.review-lift small{color:var(--muted);font-size:12px}
+#dialog .review-lift h3{margin:4px 0;font-size:16px}
+.review-filters,.review-actions{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.review-filters .toolbtn,.review-actions .toolbtn{min-height:44px;padding:6px;font-size:13px;line-height:1.35;flex:1 1 auto}
+.review-actions .toolbtn{flex-basis:105px}
+#dialog .review-actions .toolbtn:first-child{color:var(--orange);border:1px solid currentColor}
+#dialog .review-filters .toolbtn[aria-pressed=true]{color:var(--bg);background:var(--orange);border-color:var(--orange)}
 .food-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
 .food-grid>div{min-width:0}
 .food-grid .panel{margin-bottom:16px}

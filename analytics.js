@@ -4,17 +4,16 @@ const dayOf=r=>dateKey(new Date(r.time));
 const topWeight=r=>r.loadMode?0:Math.max(0,...r.weights.map((v,i)=>r.reps[i]?v:0));
 const monthKey=(offset=0)=>{const d=new Date();return dateKey(new Date(d.getFullYear(),d.getMonth()+offset,1)).slice(0,7);};
 function monday(key) {return shiftDate(key,-((localDay(key).getDay()+6)%7));}
-function liftAdvice(e) {
-  const logs=state.history.filter(x=>x.id===e.id && x.week<=week()).sort((a,b)=>a.week-b.week);
-  if(logs.length<3) return '';
-  const recent=logs.slice(-3);
-  const change=(a,b)=>topWeight(a)-topWeight(b)||a.reps.reduce((s,n)=>s+n,0)-b.reps.reduce((s,n)=>s+n,0);
-  if(recent.every(x=>!x.hold&&x.reps.length===e.sets)&&change(recent[2],recent[1])<0&&change(recent[1],recent[0])<0)
-    return 'Two declines in a row. Check the loads and consider repeating a lighter session.';
-  if(!liftMilestones(logs,e.id,week()).plateau) return '';
-  if(recent[2].rating==='Difficult'||recent[2].rir===0) return 'Three flat sessions. Try a longer rest before raising weight.';
-  if(Math.min(...recent[2].reps)>=e.high) return 'Three flat sessions at the top. Check whether your gym offers a smaller weight step.';
-  return 'Three flat sessions. Try one more rep on the shortest set before adding weight.';
+function liftAdvice(e,review=recentComparison(e)) {
+  const {latest,falling,flat,reason}=review;
+  if(!falling&&!flat||latest.week<week()-1)return '';
+  if(['Equipment unavailable','Technique','Short on time'].includes(reason))return missedAdvice(reason);
+  if(falling)return 'Two declines in a row. Review the matched sets and your setup.';
+  if(latest.rating==='Difficult'||latest.rir===0)return 'Three flat sessions. Review your rest between sets.';
+  const complete=Array.from({length:e.sets},(_,i)=>ordinaryScore(latest,i)>0).every(Boolean);
+  if(!complete)return 'Three flat sessions. Check which sets were comparable.';
+  if(latest.reps.slice(0,e.sets).every(n=>n>=e.high))return 'Three flat sessions at the top. Check whether your gym offers a smaller weight step.';
+  return 'Three flat sessions. Compare the reps for each working set.';
 }
 function goalForecast(id,target) {
   const rows=state.history.filter(x=>x.id===id&&topWeight(x)>0).sort((a,b)=>a.time-b.time);

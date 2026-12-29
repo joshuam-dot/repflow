@@ -77,6 +77,15 @@ function workoutMatches(list){
     return {i,words:toolWords(terms.join(' ')),label:status.join(' · '),draft:!!(n||pending),later:deferred,logged:done};
   });
 }
+function openWorkoutCard(i){
+  if(page!=='workout')changePage('workout');else dialog.close();
+  const panel=$('.lift[data-index="'+i+'"] .set-grid');
+  if(!panel)return;
+  panel.open=true;
+  const summary=panel.querySelector('summary');
+  summary.focus({preventScroll:true});
+  summary.scrollIntoView({block:'center'});
+}
 function toolsHub(liftsOnly=false){
   const visible=new Set(navOrder(navRows).map(([id])=>id));
   const hiddenPages=navRows.filter(([id])=>!visible.has(id));
@@ -130,13 +139,7 @@ function toolsHub(liftsOnly=false){
     for(const {i} of matches)hits.querySelector('[data-action="find-card:'+i+'"]').onclick=()=>{
       if($('#privacy-screen')||!dialog.open||!hits.isConnected)return;
       if(active!==clockId()||session()[i]?.id!==list[i].id)return toolsHub(true);
-      if(page!=='workout')changePage('workout');else dialog.close();
-      const panel=$('.lift[data-index="'+i+'"] .set-grid');
-      if(!panel)return;
-      panel.open=true;
-      const summary=panel.querySelector('summary');
-      summary.focus({preventScroll:true});
-      summary.scrollIntoView({block:'center'});
+      openWorkoutCard(i);
     };
   };
   input.onkeydown=event=>{

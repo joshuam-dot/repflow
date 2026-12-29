@@ -75,7 +75,7 @@ function briefing(full){
     <h3>${current||!due?'Selected · ':rest?'Next · ':''}${nameOfDay(day())} · W${week()}</h3>
     <p>${finishForecast()} · ${esc(sessionAdvice())}</p>
     ${items.slice(0,full?items.length:2).map(({e,target})=>'<div class="target"><span>'+esc(e.name)+'</span><strong>'+(target?.manual?'Review load':targetText(e,target))+'</strong></div>').join('')||'<p>Workout complete.</p>'}
-    ${ready!=null&&ready<50?btn('review-day','Review lighter options','secondary wide'):''}
+    ${ready!=null&&ready<50?btn('review-day','Review lighter options','secondary wide'):full?btn('review-day','Open today’s plan','secondary wide'):''}
     <h3 class="spaced">Remaining today</h3><p>${remainingFood.join(' · ')||'Set your own nutrition targets to see remaining totals.'}</p>
     ${(prefs.activities||[]).filter(x=>x.date===date).map(x=>'<p>'+esc(x.type)+' · '+Number(x.minutes)+' min · '+(x.planned?'planned':'logged')+'</p>').join('')}
     ${full?'<div class="feature-grid">'+btn('health-import','Samsung Health','toolbtn')+btn('readiness','Check in','toolbtn')+btn('home-layout','Home layout','toolbtn')+btn('performance','Performance','toolbtn')+'</div>':''}
