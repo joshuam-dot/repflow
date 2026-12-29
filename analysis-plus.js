@@ -115,6 +115,7 @@ function accessoryLab(){
   }).filter(x=>session().some(y=>!y.from&&y.muscle===x.i)||x.gap).sort((a,b)=>Number(!!b.gap)-Number(!!a.gap));
   modal('Accessory planner',`<p>${Math.floor(Math.max(0,spare))} min after planned lifts · ${Math.floor(mins)} min budget. Estimates use 45 seconds per set and a minute of rest.</p>
       ${btn('upcoming-accessories','Upcoming accessories'+(upcoming?' · '+upcoming:''),'secondary wide')}
+      ${pausedLifts()}
       ${btn('accessory-groups','Reusable accessory groups','secondary wide')}
       ${btn('past-accessories','Bring back a past accessory','secondary wide')}
     <h3 class="spaced">Recurring accessories · Week ${week()}</h3>

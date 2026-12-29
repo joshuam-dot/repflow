@@ -247,35 +247,104 @@ function previewAccessoryGroup(group){
 }
 function reviseLift(e){
   const r=records(state,e.id,week()),started=r.current||draftSets(state,e,week()).length;
-  const w=started?week()+1:week();
-  const base=session(+e.id[2],w).find(x=>x.id===e.id)||e;
+  const w=started?week()+1:week(),where=clockId();
+  const planned=state.revisions?.filter(x=>x.id===e.id&&x.w<=w).sort((a,b)=>b.w-a.w)[0];
+  const remaining=planned?Math.max(0,planned.w+planned.pause-w):0;
+  const base=session(+e.id[2],w).find(x=>x.id===e.id)||{...e,...planned};
   modal('Schedule & prescription',`<h3>${esc(e.name)}</h3><p>Effective week ${w}. Earlier results and saved sets keep their original prescription.</p>
     <div class="fields"><label>Sets${number('sets',base.sets,1,10)}</label><label>Min reps${number('low',base.low,1,999)}</label><label>Max reps${number('high',base.high,1,999)}</label></div>
     ${planStepFields(base.step)}
-    <label>Pause for weeks · 0 to keep active${number('pause',0,0,520)}</label>
-    <p class="hint">Paused lifts return automatically. Existing results remain visible.</p>${submit('Save changes')}`,data=>{
+    <label>Pause for weeks · 0 to keep active${number('pause',remaining,0,520)}</label>
+    <p class="hint"><span id="pause-range" role="status"></span> Existing results remain visible.</p>${submit('Save changes')}`,data=>{
       const low=+data.get('low'),high=+data.get('high');
       if(high<low)return $('#error').textContent='Check the rep range.';
+      if(where!==clockId()||$('#rf-conflict')||!currentStorage([key,coachKey]))return $('#error').textContent='The plan changed. Reopen the exercise to check the latest schedule.';
       if(Object.keys(state.drafts||{}).some(k=>k.startsWith(e.id+'@')&&+k.split('@')[1]>=w))return $('#error').textContent='Finish your saved sets in later weeks before changing the plan.';
       const before=structuredClone(state);
       const patch={id:e.id,w,low,high,sets:+data.get('sets'),pause:+data.get('pause'),step:planWeights(data).step};
-      state.revisions=(state.revisions||[]).filter(x=>x.id!==e.id||x.w!==w).concat(patch);
-      if(!session(+e.id[2],w).some(x=>!x.from)){state=before;return $('#error').textContent='Keep at least one main exercise active, or schedule a break instead.';}
+      const revisions=(state.revisions||[]).filter(x=>x.id!==e.id||x.w!==w).concat(patch);
+      const candidate={...state,revisions};
+      const end=Math.min(next,w+patch.pause);
+      if(!e.from)for(let check=w;check<end;check++){
+        if(!workout(candidate,+e.id[2],check).some(x=>!x.from)&&session(+e.id[2],check).some(x=>x.id===e.id))
+          return $('#error').textContent='Week '+check+' would have no main exercises on this day. Shorten the pause or schedule a break.';
+      }
+      state.revisions=revisions;
       save('Updated from week '+w,before);
     });
   bindPlanUnits();
+  const weeks=$('#dialog [name=pause]');
+  const next=Math.min(e.until||Infinity,...(state.revisions||[]).filter(x=>x.id===e.id&&x.w>w).map(x=>x.w));
+  weeks.oninput=()=>{
+    const end=w+Number(weeks.value);
+    $('#pause-range').textContent=!weeks.checkValidity()?'Enter 0 to 520 whole weeks.':end===w?'Active from week '+w+'.':
+      end>=next?'Paused until '+(next===e.until?'the exercise ends':'the next scheduled change')+' in week '+next+'.':
+      'Pause ends before week '+end+'.';
+  };
+  weeks.oninput();
+}
+function pauseSchedule(){
+  const byLift=new Map(),list=[];
+  for(const patch of state.revisions||[]){
+    if(!patch.id.startsWith(split()+'-'))continue;
+    if(!byLift.has(patch.id))byLift.set(patch.id,new Map());
+    const changes=byLift.get(patch.id);
+    // Match workout's first revision at a given week.
+    if(!changes.has(patch.w))changes.set(patch.w,patch);
+  }
+  const unpaused={...state,revisions:[]};
+  for(const [id,changes] of byLift){
+    const d=+id[2],extra=state.accessories.find(e=>e.id===id);
+    if(!extra&&id.includes('-a'))continue;
+    let next=extra?.until||Infinity;
+    for(const patch of [...changes.values()].sort((a,b)=>b.w-a.w)){
+      const end=Math.min(next,patch.w+patch.pause);
+      next=patch.w;
+      // Skip pinned results, saved sets and weeks using another variation.
+      for(let start=Math.max(week(),patch.w,extra?.from||1);start<end;start++){
+        if(state.drafts?.[id+'@'+start]||state.history.some(h=>h.id===id&&h.week===start))continue;
+        const lift=extra||workout(unpaused,d,start).find(e=>e.id===id);
+        if(!lift)continue;
+        list.push({patch,lift,start,end,d});
+        break;
+      }
+    }
+  }
+  return list.sort((a,b)=>a.start-b.start||a.d-b.d);
 }
 function pausedLifts(){
-  const active=(state.revisions||[]).filter(x=>x.id.startsWith(split()+'-')&&x.pause&&x.w+x.pause>week());
-  return active.length?btn('pauses','Review paused lifts · '+active.length,'secondary wide'):'';
+  const n=pauseSchedule().length;
+  return n?btn('pauses','Review exercise pauses · '+n,'secondary wide'):'';
 }
 function managePauses(){
-  const list=state.revisions.filter(x=>x.id.startsWith(split()+'-')&&x.pause&&x.w+x.pause>week());
-  modal('Paused exercises',list.map((x,i)=>{
-    const e=workout({...state,revisions:[]},+x.id[2],x.w).find(y=>y.id===x.id);
-    return `<p>${esc(e?.name||x.id)} · W${x.w}–${x.w+x.pause-1}</p>${btn('resume-lift:'+i,'End pause','secondary wide')}`;
-  }).join(''));
-  list.forEach((x,i)=>$('[data-action="resume-lift:'+i+'"]').onclick=()=>{x.pause=Math.max(0,week()-x.w);save('Pause updated');});
+  const list=pauseSchedule(),where=clockId();
+  const cards=list.map(({patch,lift,start,end,d},i)=>{
+    const current=start===week(),previous=list[i-1];
+    const newSection=!previous||(previous.start===week())!==current;
+    const heading=current?'Paused now':'Scheduled pauses';
+    const range=start===end-1?'Week '+start:'Weeks '+start+'–'+(end-1);
+    const returns=session(d,end).some(e=>e.id===patch.id);
+    const after=lift.until===end?'Exercise ends before week '+end:returns?'Back in week '+end:'Pause ends before week '+end+' · off schedule then';
+    const replacement=state.accessories.some(a=>+a.slot[2]===d&&a.slot[0]===String(split())&&a.from===start&&a.until===start+1);
+    return (newSection?'<h3 class="spaced">'+heading+'</h3>':'')+
+      `<div class="plan-item"><small>${esc(liftPlace(lift,start))}</small><h3>${esc(lift.name)}</h3>
+      <p><strong>${range}</strong> · ${after}</p>
+      ${replacement?'<p>One-time additions on this day will stay in the workout.</p>':''}
+      ${btn('resume-lift:'+i,current?'Resume this week':'Cancel pause','secondary wide')}</div>`;
+  }).join('');
+  modal('Paused exercises',`<p>${split()}-day program · Week ${week()}</p>`+
+    (cards?'<p>Logged results, saved sets and later plan changes stay in place.</p>'+cards:'<p>No current or upcoming exercise pauses. Open an exercise’s schedule to pause it.</p>')+
+    btn('week-preview','Preview next week','secondary wide'));
+  const form=dialog.querySelector('form');
+  list.forEach(({patch,start},i)=>form.querySelector('[data-action="resume-lift:'+i+'"]').onclick=event=>{
+    event.stopPropagation();
+    if(!dialog.open||!form.isConnected||$('#privacy-screen'))return;
+    if(where!==clockId()||!state.revisions?.includes(patch)||$('#rf-conflict')||!currentStorage([key,coachKey]))
+      return $('#error').textContent='The plan changed. Reopen pauses to check the latest schedule.';
+    const before=structuredClone(state);
+    patch.pause=Math.max(0,week()-patch.w);
+    save(start===week()?'Exercise resumed':'Pause cancelled',before);
+  });
 }
 function accessorySettings(source,id){
   const maps=['moveKeys','training','fine','gymSpecific','learnLift','pairEntry'].map(k=>prefs[k])
