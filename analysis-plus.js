@@ -1,7 +1,8 @@
 'use strict';
 const averageOf=xs=>xs.length?round(xs.reduce((a,b)=>a+b,0)/xs.length):null;
 const msDays=(a,b)=>Math.round((localDay(b)-localDay(a))/86400000);
-const logScore=r=>Math.max(0,...r.weights.map((kg,i)=>r.reps[i]>0&&!r.loadMode?kg*(1+Math.min(r.reps[i],15)/30):0));
+const workingScore=(kg,reps)=>kg*(1+Math.min(reps,15)/30);
+const logScore=r=>Math.max(0,...r.weights.map((kg,i)=>r.reps[i]>0&&!r.loadMode?workingScore(kg,r.reps[i]):0));
 function percentChange(a,b){return a>0?round((b/a-1)*100):null;}
 function recentComparison(e){
   const rows=recentLoads(e.id,week()+1).filter(r=>sameMachine(e,r)&&!r.loadMode&&logScore(r)>0).slice(-12);
@@ -120,23 +121,77 @@ function accessoryLab(){
     $('[data-action="sets-plan:'+i+'"]').onclick=()=>reviseLift(e);
   });
 }
-function recoveryRows(){
-  const list=[];
-  for(const e of futureLifts(week())){
-    const rows=recentLoads(e.id,week()+1).filter(r=>sameMachine(e,r)&&!r.loadMode&&logScore(r)>0);
-    rows.slice(1).forEach((r,i)=>{
-      const d=dayOf(r),s=foodDay(d);
-      list.push({d,sleep:s.sleep,energy:s.energy,rest:prefs.healthDays?.[d]?.resting,change:percentChange(logScore(rows[i]),logScore(r))});
+// Use recorded setups and local training dates, independent of today's gym.
+// Retain set positions so that a skip or drop never shifts the next comparison.
+function recoveryRows(end=dateKey()){
+  const setups=new Map(),dates=new Map();
+  for(const r of state.history){
+    if(r.split!==split()||r.week>week()||r.loadMode||!Number.isFinite(new Date(r.time).getTime()))continue;
+    const d=dayOf(r);
+    if(d>end)continue;
+    const sets=new Map();
+    r.weights.forEach((kg,i)=>{
+      if(kg>0&&r.reps[i]>0&&!r.methods?.[i])sets.set(i,workingScore(kg,r.reps[i]));
     });
+    if(!sets.size)continue;
+    const link=state.links?.[r.id];
+    const key=JSON.stringify([link?'group':'lift',link||r.id,r.name,r.gymId||'',recordedMachine(r),!!r.perHand]);
+    if(!setups.has(key))setups.set(key,new Map());
+    const logs=setups.get(key),old=logs.get(d)?.r;
+    if(!old||r.time>old.time||r.time===old.time&&(r.week>old.week||r.week===old.week&&r.day>old.day))
+      logs.set(d,{d,r,sets});
   }
-  return list;
+  for(const logs of setups.values()){
+    const last=new Map();
+    for(const now of [...logs.values()].sort((a,b)=>a.d.localeCompare(b.d))){
+      let prior;
+      for(const i of now.sets.keys()){
+        const match=last.get(i);
+        if(match&&(!prior||match.d>prior.d))prior=match;
+        last.set(i,now);
+      }
+      if(!prior)continue;
+      const sets=[];
+      for(const [i,score] of now.sets)if(prior.sets.has(i))sets.push({i,change:percentChange(prior.sets.get(i),score)});
+      const d=now.d;
+      if(!dates.has(d)){
+        const sleep=foodDay(d).sleep;
+        dates.set(d,{d,sleep:Number.isFinite(sleep)&&sleep>=0&&sleep<=24?Math.round(sleep*60):null,lifts:[]});
+      }
+      dates.get(d).lifts.push({r:now.r,previous:prior.r,sets,change:averageOf(sets.map(x=>x.change))});
+    }
+  }
+  return [...dates.values()].map(x=>({...x,change:averageOf(x.lifts.map(a=>a.change))})).sort((a,b)=>b.d.localeCompare(a.d));
 }
-function sleepComparison(){
-  const rows=recoveryRows().filter(x=>x.sleep!=null);
-  return ['Under 6 h','6 to under 8 h','8 h or more'].map((label,i)=>{
-    const a=rows.filter(x=>(x.sleep<6?0:x.sleep<8?1:2)===i);
-    return '<p>'+label+' · '+(a.length?averageOf(a.map(x=>x.change))+'% · '+a.length+' lift comparisons':'No matched logs')+'</p>';
+const scoreChange=n=>(n>0?'+':'')+n+'%';
+function sleepComparison(days=recoveryRows(),period=''){
+  const recorded=days.filter(x=>x.sleep!=null);
+  const summary=['Under 6 h','6 to under 8 h','8 h or more'].map((label,i)=>{
+    const nights=recorded.filter(x=>(x.sleep<360?0:x.sleep<480?1:2)===i);
+    const count=nights.reduce((n,x)=>n+x.lifts.length,0);
+    const mean=nights.length?scoreChange(averageOf(nights.map(x=>x.change))):'—';
+    return '<div class="plan-item"><div class="line"><b>'+label+'</b><b>'+mean+'</b></div><p>'+
+      (count?nights.length+' night'+(nights.length===1?'':'s')+' · '+count+' lift comparison'+(count===1?'':'s')+(nights.length<3?' · limited data':''):'No matched logs')+'</p></div>';
   }).join('');
+  return '<p>'+split()+'-day plan through week '+week()+esc(period)+'<br>Average change in working set scores by sleep the night before training.</p>'+
+    summary+'<p class="hint">Each training date counts once. Dates without sleep are left out of these groups. These patterns cannot show what caused a change.</p>';
+}
+function sleepMatches(days){
+  if(!days.length)return '<p class="hint">Log the same weighted lift on two dates with a completed standard set in the same position to see a comparison.</p>';
+  return `<details class="checklist" id="sleep-matches"><summary>Review matched sets · ${days.length} training date${days.length===1?'':'s'}</summary>
+    <label>Training date and prior sleep<select id="sleep-match-date">${days.map(x=>'<option value="'+esc(x.d)+'">'+esc(x.d)+' · '+(x.sleep==null?'No sleep entry':dayMetricText('sleep',x.sleep))+'</option>').join('')}</select></label>
+    <div id="sleep-match-log" aria-live="polite"></div>
+    <p class="hint">Scores use weight × (1 + reps ÷ 30), with reps capped at 15. Changes are averaged across matched sets, then lifts, then dates. The four weekly averages include dates without sleep entries.</p>
+    <p class="hint">Each lift uses its last eligible log that day and the latest earlier date with a shared set number, even before the selected period. Gym, machine and per-hand labels must match. Linked days share a history. Only completed standard sets with positive weight count.</p></details>`;
+}
+function sleepMatchLog(x){
+  const lines=x.lifts.map(({r,previous,sets,change})=>{
+    const gym=r.gymId?prefs.profiles.find(g=>g.key===r.gymId)?.name||'Saved gym':'No gym label';
+    const setup=gym+' · '+(recordedMachine(r)||'No machine label');
+    const attempts=sets.map(({i,change})=>'<p>Set '+(i+1)+' · '+esc(loggedSetText(previous,i))+' → '+esc(loggedSetText(r,i))+' · '+scoreChange(change)+'</p>').join('');
+    return '<div class="plan-item"><b>'+esc(r.name)+' · '+scoreChange(change)+'</b><p class="hint">'+esc(setup)+'<br>'+esc(dayOf(previous))+' → '+esc(x.d)+'</p>'+attempts+'</div>';
+  }).join('');
+  return '<h3>Day average · '+scoreChange(x.change)+'</h3>'+lines;
 }
 function readingDates(today){
   const readings=[
@@ -320,7 +375,7 @@ function compareTrainingDays(){
   refresh();
 }
 function sleepReport(){
-  const end=dateKey(),aim=+prefs.sleepAim||8,rows=recoveryRows(),mode=foodDay(end).mode||food.mode;
+  const end=dateKey(),aim=+prefs.sleepAim||8,rows=recoveryRows(end),mode=foodDay(end).mode||food.mode;
   const series=Array.from({length:28},(_,i)=>{
     const d=shiftDate(end,i-27);
     return {d,sleep:foodDay(d).sleep,rest:prefs.healthDays?.[d]?.resting,steps:prefs.walkSteps?.[d],energy:foodDay(d).energy};
@@ -341,11 +396,31 @@ function sleepReport(){
     <h3>Four weeks of recovery and lifting</h3>
     ${[0,7,14,21].map(i=>{
       const span=series.slice(i,i+7),matches=rows.filter(x=>x.d>=span[0].d&&x.d<=span[6].d);
-      return '<div class="plan-item"><b>'+span[0].d+'</b><p>Sleep '+avg(span,'sleep')+' h · energy '+avg(span,'energy')+'/4 · steps '+avg(span,'steps')+' · lifting '+avg(matches,'change')+'%</p></div>';
+      return '<div class="plan-item"><b>'+span[0].d+'</b><p>Sleep '+avg(span,'sleep')+' h · energy '+avg(span,'energy')+'/4 · steps '+avg(span,'steps')+' · lifting '+(matches.length?scoreChange(avg(matches,'change'))+' across '+matches.length+' day'+(matches.length===1?'':'s'):'—')+'</p></div>';
     }).join('')}
-    <h3>Sleep and performance</h3>${sleepComparison()}<p class="hint">Average change from the previous comparable log for each lift. Missing days are excluded. Associations do not establish cause. This is a training diary, not a diagnosis.</p>
+    <h3>Sleep and performance</h3>
+    <div id="sleep-span" class="compare-span" role="group" aria-label="Training dates through today">
+      ${[7,28,90,0].map(n=>btn('sleep-span:'+n,n?n+'d':'All','toolbtn',n?'Last '+n+' days':'All dates')).join('')}
+    </div>
+    <div id="sleep-summary"></div>
     <label>Nightly target in hours${number('aim',aim,1,24,.25)}</label>
     ${['Bulking','Maintenance','Cutting'].map(k=>'<label>'+k+' steps · 0 disables'+number(k,+prefs.stepGoal?.[k]||0,0,200000)+'</label>').join('')}${submit('Save personal targets')}`,f=>{
       prefs.sleepAim=+f.get('aim');prefs.stepGoal=Object.fromEntries(['Bulking','Maintenance','Cutting'].map(k=>[k,+f.get(k)]));storePrefs();sleepReport();
   });
+  const buttons=[...dialog.querySelectorAll('#sleep-span button')];
+  function showPeriod(span){
+    const from=span?shiftDate(end,1-span):'';
+    const days=rows.filter(x=>x.d>=from);
+    const open=$('#sleep-matches')?.open,priorDate=$('#sleep-match-date')?.value;
+    for(const button of buttons)button.setAttribute('aria-pressed',+button.dataset.action.split(':')[1]===span);
+    $('#sleep-summary').innerHTML=sleepComparison(days,span?' · '+from+' – '+end:'')+sleepMatches(days);
+    const picker=$('#sleep-match-date');
+    if(!picker)return;
+    $('#sleep-matches').open=!!open;
+    picker.selectedIndex=Math.max(0,days.findIndex(x=>x.d===priorDate));
+    picker.onchange=()=>$('#sleep-match-log').innerHTML=sleepMatchLog(days[picker.selectedIndex]);
+    picker.onchange();
+  }
+  for(const button of buttons)button.onclick=()=>showPeriod(+button.dataset.action.split(':')[1]);
+  showPeriod(0);
 }
