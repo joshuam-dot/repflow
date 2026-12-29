@@ -54,8 +54,8 @@ function equipmentStep(gear,kg,direction=1){
   if(stackLoad(lb,n)!==kg||n+direction<0||n+direction>stackEnd(lb))return gear.step;
   return round(Math.abs(stackLoad(lb,n+direction)-kg))||gear.step;
 }
-function equipmentLabel(e,kg){
-  if(!prefs.pounds||!(kg>0))return null;
+function equipmentLabel(e,kg,u=unit()){
+  if(u!=='lb'||!(kg>0))return null;
   const config=prefs.fine?.[e.id],label=config?.loadLabels?.[kg];
   if(config?.loads?.includes(kg)&&validLoadLabel(label,kg))return label;
   const override=prefs.overrides?.[detailId(e)];
@@ -292,31 +292,99 @@ function exerciseHint(e) {
   return moveInfo(e)+(seat?'<div class="lift-note">'+esc(seat)+'</div>':'')+(other?`<div class="superset">Superset · ${esc(other.name)}</div>`:'')+
     (prefs.notes[e.id]?`<div class="lift-note">${esc(prefs.notes[e.id])}</div>`:'');
 }
+function warmupPlan(e,work,listed){
+  const gear=gearFor(e)||{min:0,max:2000,step:e.step},stack=poundStack(gear);
+  const cap=Math.min(prefs.fine?.[e.id]?.max??2000,gear.max??2000,2000),rows=[];
+  // Compare pound pins in pounds. At 60% of 100 lb, the rounded 60 lb
+  // pin weighs 27.22 kg and a direct 45.36 × .6 comparison would miss it.
+  for(const [ratio,reps] of [[.4,8],[.6,5],[.8,3]]){
+    const limit=Math.min(work.kg*ratio,cap),lbLimit=work.lb*ratio;
+    let kg;
+    if(listed){
+      kg=listed.findLast(n=>{
+        const label=equipmentLabel(e,n,'lb');
+        return label==null?n<=limit+.000001:label<=lbLimit+.000001;
+      });
+    }else if(stack){
+      const n=Math.min(stackPosition(stack,cap),Math.floor((lbLimit-stack.min+.000001)/stack.step));
+      if(n>=0)kg=stackLoad(stack,n);
+    }else if(gear.min<=limit+.000001)kg=gearWeight(gear,limit);
+    if(!(kg>0)||kg>=work.kg||kg>cap||rows.some(row=>row.kg===kg))continue;
+    rows.push({kg,reps});
+  }
+  return rows;
+}
 function warmup(e) {
   if(assistanceEntry(e))return helper('Warm-up','<p>Percentage warm-ups are disabled for assistance. A smaller counterweight increases the effort.</p>');
-  const context=loadToolContext(e);
+  const context=loadToolContext(e),listed=listedLoads(e);
   const sheet=helper('Warm-up · '+e.name,`
     ${context.intro}
-    <label class="tool-label">Working weight${context.pair?' per hand':''} (kg)${number('working','',0,2000,.01,'id="working"')}</label>
+    <div class="warm-fields">
+      <label class="tool-label">Working weight${context.pair?' per hand':''}${number('working','',0,2000,.01,'id="working"')}</label>
+      <label class="tool-label">Unit<select name="warmUnit"><option>kg</option><option>lb</option></select></label>
+    </div>
+    <div class="warm-info"><small id="warm-conversion"></small><button type="button" class="textbutton" id="warm-reset" hidden>Use workout weight</button></div>
+    <p id="warm-message" class="hint" role="alert"></p>
     <div id="ramp" aria-live="polite"></div>
-    <p class="hint">Optional examples at 40%, 60% and 80%, rounded down to available steps. Adjust for your bar and equipment. Warm-ups stay out of your working sets.</p>
+    <p class="hint">Optional examples at 40%, 60% and 80%, rounded down${listed?' to weights on your list within gym limits':' to available steps'}. Tap a row to mark it done. These entries and units only affect warm-ups.</p>
     ${btn('helper-close','Back to exercise','primary wide')}`);
-  const input=sheet.querySelector('#working'),picker=sheet.querySelector('#load-source');
-  input.value=context.read();
-  if(picker)picker.oninput=()=>{input.value=context.read();update();};
-  function update() {
-    const gear=gearFor(e),step=gear?.step||e.step;
-    const used=new Set();
-    const rows=[.4,.6,.8].map((ratio,i)=>{
-      const kg=gearWeight(gear||{min:0,max:2000,step},+input.value*ratio);
-      if(!kg || kg>=+input.value || used.has(kg)) return '';
-      used.add(kg);
-      const entry=context.combined||prefs.pounds?'<small>'+entryLoad(e,kg)+' '+unit()+(context.combined?' combined':context.pair?' per hand':'')+'</small>':'';
-      return `<div class="target">${warmCheck(e,kg,used.size)}<strong>${kg} kg${context.pair?' per hand':''} × ${[8,5,3][i]} reps${entry}</strong></div>`;
-    }).join('');
-    $('#ramp').innerHTML=input.value && input.checkValidity()?rows||'<p>No lighter load available. Use an easy unloaded variation if appropriate.</p>':'<p>Enter a working weight to see the ramp.</p>';
+  const input=sheet.querySelector('#working'),picker=sheet.querySelector('#load-source'),units=sheet.querySelector('[name=warmUnit]');
+  const reset=sheet.querySelector('#warm-reset'),info=sheet.querySelector('#warm-conversion'),ramp=sheet.querySelector('#ramp');
+  const note=sheet.querySelector('#warm-message'),perHand=context.pair?' per hand':'';
+  let u=prefs.warmUnit==='lb'?'lb':'kg',work,source;
+  function weight(kg,lb){
+    if(kg==='')return null;
+    return {kg,lb:validLoadLabel(lb,kg)?lb:equipmentLabel(e,kg,'lb')??loadInUnit(kg,'lb')};
   }
-  input.oninput=update;update();
+  function renderRamp(){
+    reset.hidden=!source||work?.kg===source.kg&&work?.lb===source.lb;
+    info.textContent='';
+    if(work===false){
+      ramp.textContent='Enter 0 to '+loadInUnit(2000,u)+' '+u+' with up to two decimals.'+(u==='lb'?' Smallest positive load is 0.02 lb.':'');
+      return;
+    }
+    if(!work){ramp.textContent='Enter a working weight to see the ramp.';return;}
+    const other=u==='lb'?'kg':'lb';
+    info.textContent=work[other]+' '+other+perHand;
+    const rows=warmupPlan(e,work,listed);
+    ramp.innerHTML=rows.map(({kg,reps},i)=>{
+      const value=weight(kg)[u];
+      const entry=context.combined||unit()!==u?'<small>'+entryLoad(e,kg)+' '+unit()+(context.combined?' combined':perHand)+'</small>':'';
+      return `<label class="target">${warmCheck(e,kg,i+1,reps)}<strong>${value} ${u}${perHand} × ${reps} reps${entry}</strong></label>`;
+    }).join('')||'<p>No lighter weight fits these percentages and limits.</p>';
+  }
+  function refresh(){
+    units.value=u;input.max=loadInUnit(2000,u);
+    input.value=work?.[u]??'';
+    renderRamp();
+  }
+  function fromWorkout(){
+    const raw=context.field()?.value;
+    source=weight(context.read(),prefs.pounds&&raw?+raw/(context.combined?2:1):null);
+    work=source;refresh();
+  }
+  input.oninput=()=>{
+    const n=+input.value;
+    if(input.validity.badInput||input.value&&(!input.validity.valid||u==='lb'&&n>0&&n<.02))work=false;
+    else if(!input.value)work=null;
+    else if(source?.[u]===n)work=source;
+    else work=weight(loadInKg(n,u),u==='lb'?n:null);
+    renderRamp();
+  };
+  units.onchange=()=>{
+    if(work===false){units.value=u;input.focus();return;}
+    u=units.value;
+    const before=prefs.warmUnit;
+    prefs.warmUnit=u;note.textContent='';
+    if(!storePrefs()){
+      if(before===undefined)delete prefs.warmUnit;else prefs.warmUnit=before;
+      note.textContent='The unit changed for this preview only. Settings could not be saved.';
+    }
+    refresh();
+  };
+  if(picker)picker.oninput=fromWorkout;
+  reset.onclick=fromWorkout;
+  fromWorkout();
 }
 
 let audioCtx,screenLock,requestingLock=false;

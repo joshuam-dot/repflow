@@ -252,13 +252,27 @@ function swapOptions(e) {
       return btn('pick-swap:'+j,(preferred===j&&!paused?'★ ':'')+esc(name)+(name===e.name?icon('check'):'')+' · '+(paused?'Paused':esc(type)+(kit.includes(type)?'':' (unavailable)')),'secondary wide',name+(paused?' · Paused':''),paused||name===e.name);
     }).join('');
 }
-function warmCheck(e,kg,index) {
-  const k=detailId(e)+'-'+kg+'-'+index;
-  return `<label class="checkbox"><input type="checkbox" data-warm="${k}" ${prefs.warm?.[k]?'checked':''}>Warm-up ${index}</label>`;
+function warmCheck(e,kg,index,reps) {
+  // A different working weight can leave the same load in this slot but
+  // change the reps. Prior releases only recorded the slot and load.
+  const old=detailId(e)+'-'+kg+'-'+index,k=old+'-'+reps;
+  const checked=prefs.warm?.[k]??prefs.warm?.[old];
+  return `<span class="checkbox"><input type="checkbox" data-warm="${esc(k)}" ${checked?'checked':''}>Warm-up ${index}</span>`;
 }
 document.addEventListener('change',ev=>{
   const k=ev.target.dataset.warm;
-  if(k){(prefs.warm??={})[k]=ev.target.checked;storePrefs();pulse();}
+  if(!k)return;
+  const old=prefs.warm;
+  prefs.warm={...old,[k]:ev.target.checked};
+  const message=$('#warm-message');
+  if(!storePrefs()){
+    if(old===undefined)delete prefs.warm;else prefs.warm=old;
+    ev.target.checked=!ev.target.checked;
+    if(message)message.textContent='Warm-up could not be saved. Check storage and try again.';
+    return;
+  }
+  if(message)message.textContent='';
+  pulse();
 });
 function liftLibrary() {
   const list=prefs.library||[];

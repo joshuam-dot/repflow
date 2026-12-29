@@ -199,7 +199,7 @@ function loadToolContext(e){
   }
   const intro=(choose?'<label class="tool-label">Working set<select id="load-source">'+sets.map(i=>'<option value="'+i+'">Set '+(i+1)+'</option>').join('')+'</select></label>':'')+
     (blocked?'<p class="hint">'+(assisted?'This lift records assistance.':'This entry includes skipped or separate-side sets.')+' Use the calculator separately. No weight will be applied.</p>':'')+
-    (pair&&!blocked?'<p class="hint">Enter kg per hand. '+(combined?'Your workout uses the combined pair in '+unit()+'.':'Your workout uses '+unit()+' per hand.')+'</p>':'');
+    (pair&&!blocked?'<p class="hint">Enter one dumbbell per hand. '+(combined?'Your workout uses the combined pair in '+unit()+'.':'Your workout uses '+unit()+' per hand.')+'</p>':'');
   return {intro,read,field,pair,combined,blocked};
 }
 function showPlates(e) {
