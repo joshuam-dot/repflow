@@ -62,8 +62,8 @@ function extraSet(e){
   const factor=combined?2:1;
   const label=r.loadMode?'Assistance':combined?'Combined pair':paired?'Per hand':'Weight';
   const extras=r.methods?.filter(m=>m?.kind==='extra').length||0;
-  const display=kg=>displayLoad(kg*factor);
-  const read=v=>round(inputLoad(+v)/factor);
+  const display=kg=>entryLoad(e,kg,factor);
+  const read=v=>readLoad(e,v,factor);
   const step=gearFor(e)?.step||e.step;
   // A split-side result stores the lower values as its working baseline.
   // Never use those minima to fill an actual extra set.
@@ -114,15 +114,22 @@ function extraSet(e){
     const complete=load.validity.valid&&n.validity.valid;
     const value=read(load.value),same=complete&&ready&&value===kg&&+n.value===reps;
     button.textContent=same?'Repeat set '+(last+1)+' as extra':'Save extra set';
-    $('#extra-preview').textContent=complete?'Set '+(count+1)+' · '+loggedLoad(r,value)+' × '+n.value+' reps':'';
+    const exact=equipmentLabel(e,value);
+    const text=exact==null?loggedLoad(r,value):exact+' lb'+(r.loadMode?' assistance':paired?' per hand':'');
+    $('#extra-preview').textContent=complete?'Set '+(count+1)+' · '+text+' × '+n.value+' reps':'';
   };
   dialog.querySelector('form').addEventListener('input',update);
-  for(const b of dialog.querySelectorAll('.extra-fields button'))b.onclick=()=>{
-    const field=b.parentElement.querySelector('input'),sign=b.dataset.action.startsWith('extra-plus')?1:-1;
-    const delta=sign*Number(field.dataset.delta);
-    const value=field===load?display(round(read(field.value)+delta)):+field.value+delta;
-    field.value=Math.min(+field.max,Math.max(0,value));update();
-  };
+  const listed=listedLoads(e);
+  if(listed)bindListedLoads(e,load,listed,factor);
+  for(const b of dialog.querySelectorAll('.extra-fields button')){
+    if(listed&&b.parentElement.contains(load))continue;
+    b.onclick=()=>{
+      const field=b.parentElement.querySelector('input'),sign=b.dataset.action.startsWith('extra-plus')?1:-1;
+      const delta=sign*Number(field.dataset.delta);
+      const value=field===load?display(round(read(field.value)+delta)):+field.value+delta;
+      field.value=Math.min(+field.max,Math.max(0,value));update();
+    };
+  }
   update();
 }
 let trackingLift=null;

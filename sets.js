@@ -2,9 +2,10 @@
 
 // Extra set information is keyed by the same lift and program week as drafts.
 const detailId=(e,w=week())=>e.id+'@'+w;
-function methodLabel(m) {
+function methodLabel(m,e) {
   if(!m)return '';
-  return m.kind==='sides'?'L '+displayLoad(m.left)+' '+unit()+' × '+m.lr+' · R '+displayLoad(m.right)+' '+unit()+' × '+m.rr:
+  const load=kg=>e?entryLoad(e,kg,1):displayLoad(kg);
+  return m.kind==='sides'?'L '+load(m.left)+' '+unit()+' × '+m.lr+' · R '+load(m.right)+' '+unit()+' × '+m.rr:
     ({extra:'Extra',amrap:'AMRAP',skip:'Skipped',drop:'Drop set',fail:'Failed'})[m.kind]||'';
 }
 function loggedLoad(r,kg){
@@ -53,13 +54,20 @@ function validMethods(value,count) {
     return clean;
   });
 }
-function setControls(e,i) {
-  return `<div class="kg-keys">${(prefs.pounds?[2.5,5,10]:[1.25,2.5,5]).map(k=>btn('add-load:'+k,'+'+k+' '+unit(),'toolbtn')).join('')}</div>
+function setControls(e,listed) {
+  const sideFields=(side,j)=>{
+    const name=side.toLowerCase(),title=side+' '+unit();
+    const load=listed?stepInput(name,title,'',displayLoad(2000),null):
+      '<label>'+title+number(name,'',0,displayLoad(2000),.01,'disabled')+'</label>';
+    return '<div class="fields'+(listed?' listed-side':'')+'">'+load+'<label>Reps'+
+      number(j?'rr':'lr',e.low,0,999,1,'disabled')+'</label></div>';
+  };
+  return `<div class="kg-keys">${listed?'':(prefs.pounds?[2.5,5,10]:[1.25,2.5,5]).map(k=>btn('add-load:'+k,'+'+k+' '+unit(),'toolbtn')).join('')}</div>
     <details class="set-extra"><summary>Set type · Standard</summary>
     <label>Record as<select name="method"><option value="">Standard</option><option value="skip">Skipped · equipment or time</option>
     <option value="fail">Failed · 0 reps</option><option value="amrap">AMRAP · log actual reps</option><option value="drop">Drop set · reduced load</option><option value="sides">Left and right</option></select></label>
     <label id="skip-entry" hidden>Reason<select name="skipWhy"><option>Equipment busy</option><option>Short on time</option><option>Fatigue</option><option>Discomfort</option><option>Other</option></select></label>
-    <div id="side-entry" hidden>${['Left','Right'].map((side,j)=>`<div class="fields"><label>${side} ${unit()}${number(side.toLowerCase(),'',0,displayLoad(2000),.01,'disabled')}</label><label>Reps${number(j?'rr':'lr',e.low,0,999,1,'disabled')}</label></div>`).join('')}</div>
+    <div id="side-entry" hidden>${['Left','Right'].map(sideFields).join('')}</div>
     <p class="hint">Skipped sets and drop sets do not set progression targets. Failed sets count as misses. For separate sides, enable independent progression under Load options or use the lower load and reps. Volume counts both sides.</p></details>`;
 }
 function bindMethods(e) {

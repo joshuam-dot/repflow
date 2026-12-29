@@ -61,7 +61,7 @@ function nextExercise() {
 function stepInput(name,title,value,max,step) {
   return `<div><label for="live-${name}">${title}</label><div class="stepper">
     ${btn('decrease-'+name,icon('minus',17),'','Decrease '+title)}
-    ${number(name,value,0,max,name==='kg' ? 0.01 : 1,'id="live-'+name+'" placeholder="–" data-delta="'+step+'"')}
+    ${number(name,value,0,max,name==='reps'?1:.01,'id="live-'+name+'" placeholder="–" '+(step==null?'disabled':'data-delta="'+step+'"'))}
     ${btn('increase-'+name,icon('plus',17),'','Increase '+title)}
     </div></div>`;
 }
@@ -72,12 +72,13 @@ function liveTop(e,index) {
     ${!storageOK?'<p class="warning">Temporary log only. Export your lifts before closing.</p>':''}${restStrip()}`;
 }
 function liveSetText(e,kg,reps,assisted=false,method=null) {
-  const label=methodLabel(method);
+  const label=methodLabel(method,e);
   if(method?.kind==='skip')return label;
   if(method?.kind==='sides')return (assisted?'Assistance · ':'')+label;
-  const load=assisted?displayLoad(kg)+' '+unit()+' assistance':
+  const exact=equipmentLabel(e,kg);
+  const load=assisted?(exact??displayLoad(kg))+' '+unit()+' assistance':
     pairFactor(e)===2?entryLoad(e,kg)+' '+unit()+' combined':
-    weightText(kg)+(prefs.pairEntry?.[e.id]===1?' per hand':'');
+    (exact==null?weightText(kg):exact+' lb')+(prefs.pairEntry?.[e.id]===1?' per hand':'');
   return (label?label+' · ':'')+load+' × '+reps+' reps';
 }
 function previousSetLine(e,previous,n) {
@@ -181,6 +182,7 @@ function train(index) {
   const adjusted=prefs.liveAdjust&&n>0&&prefs.strongSets?.[detailId(e)]?.[n];
   const target=adjusted||prescription?.parts?.[n]||prescription;
   const final=n+1===e.sets;
+  const listed=listedLoads(e);
   const kg=(adjusted||prescription?.parts||state.pendingMethods?.[detailId(e)]?.at(-1)?.kind==='skip'?null:saved.at(-1)?.[0]) ?? (target?.manual?null:target?.kg) ?? '';
   const reps=prefs.returnMode?.[clockId()]&&saved.length?(saved.at(-1)[1]||e.low):target?.reps ?? (saved.at(-1)?.[1] || e.low);
   modal(e.name,`${liveTop(e,index)}${liveProgress(e,index,saved,target)}${restPreview(e,index,n,saved,target)}
@@ -191,7 +193,7 @@ function train(index) {
     ${previousSetLine(e,previous,n)}
     ${target?`<p class="live-target">Target · ${esc(liveSetText(e,target.kg,target.reps,target.assisted,target.side))}${target.manual?" · check equipment":""}</p>`:''}
     <div class="live-inputs">${stepInput('kg',(loadRule(e,week()).mode==='assisted'?'Assistance':eachLabel(e))+' ('+unit()+')',entryLoad(e,kg),entryLoad(e,2000),prefs.pounds&&poundStack(gearFor(e))?round(gearFor(e).lb.step*pairFactor(e)):entryLoad(e,gearFor(e)?.step||e.step))}${stepInput('reps',e.name==='Dumbbell Lunges'?'Reps per leg':'Reps',reps,999,1)}</div>
-    <div id="copy-sets"></div>${setControls(e,index)}${quickReps('live')}
+    <div id="copy-sets"></div>${setControls(e,listed)}${quickReps('live')}
     <p class="hint">Use 0 reps for a missed set. ${assistanceEntry(e)?'Enter the machine assistance directly.':pairFactor(e)===2?'Enter both dumbbells combined.':'Enter added weight for bodyweight lifts, or weight per hand for dumbbells.'}</p>
     ${final?rirControl():''}${missChoice()}
     ${final?'<label class="checkbox"><input type="checkbox" name="hold"> Repeat instead of increasing next week</label>':''}
@@ -235,9 +237,15 @@ function train(index) {
   bindLiftSwitch(e,index,entryStored);
   bindMeasuredRest(e,saved);
   $('#auto-rest').onchange=event=>setLiftRest(e,event.target.value);
-  for(const button of dialog.querySelectorAll('.stepper button')) {
+  if(listed){
+    bindListedLoads(e,$('#live-kg'),listed,pairFactor(e),$('.kg-keys'));
+    for(const side of ['left','right'])bindListedLoads(e,$('#live-'+side),listed,1);
+  }
+  for(const button of dialog.querySelectorAll('.live-inputs .stepper button')) {
+    if(listed&&button.parentElement.querySelector('#live-kg'))continue;
     button.onclick=()=>{
       const input=button.parentElement.querySelector('input');
+      if(input.disabled)return;
       const sign=button.dataset.action.startsWith('increase')?1:-1;
       input.value=round(Math.max(0,Math.min(+input.max,+input.value+sign*Number(input.dataset.delta))));input.dispatchEvent(new Event("input",{bubbles:true}));
     };

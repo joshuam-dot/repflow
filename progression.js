@@ -25,7 +25,7 @@ function targetText(e,t){
     const assisted=p.assisted||t.assisted,perHand=[1,2].includes(prefs.pairEntry?.[e.id]);
     return label==null?loggedLoad({loadMode:assisted?'assisted':'',perHand},p.kg):label+' lb'+(assisted?' assistance':perHand?' per hand':'');
   };
-  if(t.parts)return t.parts.map(p=>p.side?methodLabel(p.side):load(p)+' × '+p.reps).join(' / ');
+  if(t.parts)return t.parts.map(p=>p.side?methodLabel(p.side,e):load(p)+' × '+p.reps).join(' / ');
   return load(t)+' · '+e.sets+' × '+t.reps+' reps';
 }
 // Reconstruct the stage from the last completed working sets. No separate counter
@@ -198,8 +198,11 @@ function bindLive(e,i,saved){
   for(const key of ['keep-load','longer','ease'])if(find(key))find(key).onclick=()=>{
     if(key==='longer'){deadline=Math.max(Date.now(),deadline)+30000;timerUsed=true;rememberTimer();tick();}
     else {
-      const step=gearFor(e)?.step||e.step;
-      const kg=key==='ease'?last[0]+(loadRule(e,week()).mode==='assisted'?step:-step):last[0];
+      const step=gearFor(e)?.step||e.step,assisted=loadRule(e,week()).mode==='assisted';
+      const listed=listedLoads(e);
+      const easier=listed?(assisted?listed.find(n=>n>last[0]):listed.findLast(n=>n<last[0])):last[0]+(assisted?step:-step);
+      const kg=key==='ease'?easier:last[0];
+      if(kg==null){find(key).textContent='No easier weight in list';find(key).disabled=true;return;}
       const el=$('#live-kg');el.value=entryLoad(e,Math.max(0,Math.min(2000,kg)));el.dispatchEvent(new Event('input',{bubbles:true}));
     }
     find(key).closest('.plan-item').remove();

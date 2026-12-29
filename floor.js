@@ -100,13 +100,12 @@ function assistanceEntry(e){
   return logged?logged.loadMode==='assisted':loadRule(e,w).mode==='assisted';
 }
 const pairFactor=e=>prefs.pairEntry?.[e.id]===2&&!assistanceEntry(e)?2:1;
-function entryLoad(e,kg){
+function entryLoad(e,kg,factor=pairFactor(e)){
   if(kg==='')return '';
-  const label=equipmentLabel(e,kg),factor=pairFactor(e);
+  const label=equipmentLabel(e,kg);
   return label==null?displayLoad(kg*factor):round(label*factor);
 }
-function readLoad(e,v){
-  const factor=pairFactor(e);
+function readLoad(e,v,factor=pairFactor(e)){
   if(factor===2&&prefs.pounds){
     const kg=loadInKg(+v/2,'lb');
     if(equipmentLabel(e,kg)===+v/2)return kg;

@@ -72,6 +72,60 @@ function setupRecords(e){
 function validLoadLabel(lb,kg){
   return Number.isFinite(lb)&&lb>=.02&&lb<=loadInUnit(2000,'lb')&&round(lb)===lb&&loadInKg(lb,'lb')===kg;
 }
+// null uses the ordinary step. An empty array means that none of this
+// lift's listed weights are usable at this gym.
+function listedLoads(e){
+  const config=prefs.fine?.[e.id],gear=gearFor(e);
+  if(!Array.isArray(config?.loads)||!config.loads.length)return null;
+  const low=gear?.min??0,high=Math.min(2000,gear?.max??2000,config.max??2000);
+  return [...new Set(config.loads.filter(n=>Number.isFinite(n)&&n>=low&&n<=high))].sort((a,b)=>a-b);
+}
+function bindListedLoads(e,input,loads,factor,keys=null){
+  const values=loads.map(kg=>entryLoad(e,kg,factor));
+  const [minus,plus]=input.parentElement.querySelectorAll('button');
+  const titles=[minus,plus].map(b=>b.title);
+  const form=input.form;
+  function choose(v){
+    if(input.disabled||v==null)return;
+    input.value=v;
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  const buttons=[];
+  if(keys){
+    keys.setAttribute('role','group');keys.setAttribute('aria-label','Nearby weights from your list');
+    const note=document.createElement('small');
+    note.textContent=values.length?'Your list · tap a weight or type your own':'No listed weight fits your limits. Enter the actual weight.';
+    keys.append(note);
+    for(let j=0;j<Math.min(values.length,3);j++){
+      const b=document.createElement('button');
+      b.type='button';b.className='toolbtn';
+      keys.append(b);buttons.push(b);
+    }
+  }
+  function refresh(){
+    if(!input.isConnected)return;
+    const blank=input.value==='',v=blank?-Infinity:+input.value;
+    const lower=values.findLast(n=>n<v),higher=values.find(n=>n>v);
+    [minus,plus].forEach((button,i)=>{
+      const value=i?higher:lower;
+      button.disabled=value==null||input.validity.badInput||input.disabled;
+      button.title=titles[i]+(value==null?' · end of list':' to '+value+' '+unit());
+      button.setAttribute('aria-label',button.title);
+      button.onclick=()=>choose(value);
+    });
+    const j=values.findIndex(n=>n>=v);
+    const start=Math.max(0,Math.min(values.length-buttons.length,j<0?values.length:j-1));
+    buttons.forEach((b,i)=>{
+      const value=values[start+i];
+      b.textContent=value+' '+unit();b.setAttribute('aria-pressed',String(value===v));
+      b.onclick=()=>choose(value);
+    });
+  }
+  form.addEventListener('input',refresh);
+  form.addEventListener('change',refresh);
+  form.addEventListener('reset',()=>queueMicrotask(refresh));
+  refresh();
+}
 function preciseLift(i){
   const e=session()[i],c=prefs.fine?.[e.id]||{},nextWeek=week()+1,id=detailId(e,nextWeek),o=prefs.overrides?.[id],report=setupRecords(e);
   const when=clockId(),gym=prefs.gym,gear=gearFor(e),initial=JSON.stringify([c,o,gear]);
@@ -190,7 +244,7 @@ function setComparison(e,last,t,current,draft,w=week(),d=day()){
     const p=adjusted||t?.parts?.[j]||t;
     if(!p)return range(e)+' reps';
     if(p.manual||t?.manual)return 'Review load';
-    if(p.side)return esc(methodLabel(p.side));
+    if(p.side)return esc(methodLabel(p.side,e));
     const assisted=p.assisted||t?.assisted;
     const load=loggedLoad({perHand,loadMode:assisted?'assisted':''},p.kg);
     const pair=!assisted&&p.kg>0&&prefs.pairEntry?.[e.id]===2;
@@ -329,15 +383,15 @@ function bindQuickRepeat(e,source,toggle){
     });
   },()=>toggle(false));
 }
-function fillSides(m){
+function fillSides(e,m){
   const select=$('#dialog [name=method]');select.value=m?.kind||'';select.onchange();
   if(m?.kind==='sides'){
     $('.set-extra').open=true;
-    for(const name of ['left','right','lr','rr'])$('#dialog [name='+name+']').value=name.length>2?displayLoad(m[name]):m[name];
+    for(const name of ['left','right','lr','rr'])$('#dialog [name='+name+']').value=name.length>2?entryLoad(e,m[name],1):m[name];
   }
 }
 function liveShortcuts(e,n,saved,target,previous){
-  if(!$('#dialog .resume-note')&&target?.side&&!target.manual)fillSides(target.side);
+  if(!$('#dialog .resume-note')&&target?.side&&!target.manual)fillSides(e,target.side);
   const box=$('#copy-sets'),details=$('#dialog details.set-extra'),method=$('#dialog [name=method]');
   const focus=active=>{
     dialog.classList.toggle('focused',active);
@@ -346,7 +400,7 @@ function liveShortcuts(e,n,saved,target,previous){
   method.form.addEventListener('reset',()=>queueMicrotask(()=>{
     if(!method.isConnected)return;
     details.open=false;
-    if(target?.side&&!target.manual)fillSides(target.side);
+    if(target?.side&&!target.manual)fillSides(e,target.side);
     focus(!!prefs.focusMode&&!method.value);
   }));
   function offer(id,title,kg,reps,m){
@@ -358,7 +412,7 @@ function liveShortcuts(e,n,saved,target,previous){
       const wasOpen=details.open,focused=dialog.classList.contains('focused');
       copyInputs(box,'#live-kg,#live-reps,#dialog [name=method],#side-entry input',()=>{
         $('#live-kg').value=entryLoad(e,kg);$('#live-reps').value=reps;
-        fillSides(m);
+        fillSides(e,m);
         if(m){focus(false);details.open=true;}
       },()=>{method.onchange();details.open=wasOpen;focus(focused);});
     };
