@@ -107,7 +107,7 @@ function entryLoad(e,kg){
 }
 function readLoad(e,v){
   const factor=pairFactor(e);
-  if(factor===2&&prefs.pounds&&poundStack(gearFor(e))){
+  if(factor===2&&prefs.pounds){
     const kg=loadInKg(+v/2,'lb');
     if(equipmentLabel(e,kg)===+v/2)return kg;
   }

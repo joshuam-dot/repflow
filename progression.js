@@ -21,7 +21,8 @@ function loadRule(e,w){
 function targetText(e,t){
   if(!t)return 'Choose first load';
   const load=p=>{
-    const label=equipmentLabel(e,p.kg),assisted=p.assisted||t.assisted,perHand=[1,2].includes(prefs.pairEntry?.[e.id]);
+    const label=prefs.pounds&&validLoadLabel(p.lb,p.kg)?p.lb:equipmentLabel(e,p.kg);
+    const assisted=p.assisted||t.assisted,perHand=[1,2].includes(prefs.pairEntry?.[e.id]);
     return label==null?loggedLoad({loadMode:assisted?'assisted':'',perHand},p.kg):label+' lb'+(assisted?' assistance':perHand?' per hand':'');
   };
   if(t.parts)return t.parts.map(p=>p.side?methodLabel(p.side):load(p)+' × '+p.reps).join(' / ');

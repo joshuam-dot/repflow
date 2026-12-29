@@ -56,6 +56,10 @@ function equipmentStep(gear,kg,direction=1){
 }
 function equipmentLabel(e,kg){
   if(!prefs.pounds||!(kg>0))return null;
+  const config=prefs.fine?.[e.id],label=config?.loadLabels?.[kg];
+  if(config?.loads?.includes(kg)&&validLoadLabel(label,kg))return label;
+  const override=prefs.overrides?.[detailId(e)];
+  if(override?.kg===kg&&validLoadLabel(override.lb,kg))return override.lb;
   const lb=poundStack(gearFor(e));
   if(!lb)return null;
   const n=stackPosition(lb,kg);

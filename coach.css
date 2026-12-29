@@ -42,6 +42,9 @@
 #dialog .equipment-range{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 #dialog .equipment-range label{min-width:0}
 #dialog .equipment-range input{padding-inline:6px}
+#dialog .load-pair{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#dialog .load-pair input{padding-inline:8px}
+#load-preview{overflow-wrap:anywhere}
 #equipment-preview{overflow-wrap:anywhere;line-height:1.5;font-variant-numeric:tabular-nums}
 @media(max-width:370px){#dialog .equipment-range{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .goal-row p{margin:4px 0}

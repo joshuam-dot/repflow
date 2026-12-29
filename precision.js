@@ -69,28 +69,107 @@ function setupRecords(e){
     return best?'<p>'+esc(label)+' · '+weightText(best.kg)+' × '+best.reps+'</p>':'';
   }).join('');
 }
+function validLoadLabel(lb,kg){
+  return Number.isFinite(lb)&&lb>=.02&&lb<=loadInUnit(2000,'lb')&&round(lb)===lb&&loadInKg(lb,'lb')===kg;
+}
 function preciseLift(i){
-  const e=session()[i],c=prefs.fine?.[e.id]||{},key=detailId(e,week()+1),o=prefs.overrides?.[key],report=setupRecords(e);
-  const opt=(name,v,max=2000)=>`<input type="number" step="0.01" name="${name}" min="0" max="${max}" value="${esc(v??'')}" inputmode="decimal">`;
+  const e=session()[i],c=prefs.fine?.[e.id]||{},nextWeek=week()+1,id=detailId(e,nextWeek),o=prefs.overrides?.[id],report=setupRecords(e);
+  const when=clockId(),gym=prefs.gym,gear=gearFor(e),initial=JSON.stringify([c,o,gear]);
+  const assisted=loadRule(e,nextWeek).mode==='assisted',paired=[1,2].includes(prefs.pairEntry?.[e.id]);
+  const tracked=draftSets(state,e,week()).length;
+  const opt=name=>`<input type="number" step="0.01" name="${name}" min="0" inputmode="decimal">`;
+  const label=(kg,lb)=>({kg,lb:validLoadLabel(lb,kg)?lb:undefined});
+  // Keep the original pin labels across unit switches. Two different
+  // pound values can round to the same hundredth of a kilogram.
+  let loads=(c.loads||[]).map(kg=>label(kg,c.loadLabels?.[kg]));
+  let max=c.max==null?null:label(c.max,c.maxLb),override=o?label(o.kg,o.lb):null;
+  let u=loads.some(x=>x.lb)||max?.lb||override?.lb?'lb':unit();
+  const show=(x,v=u)=>!x?'':v==='lb'?(x.lb??loadInUnit(x.kg,v)):x.kg;
   modal('Load options',`<p class="kicker">${esc(e.name)}</p>
     <label>Set pattern<select name="mode">${[['','Use current progression'],['top','Top set + lighter back-offs'],['sides','Independent left and right']].map(([v,t])=>'<option value="'+v+'" '+(c.mode===v?'selected':'')+'>'+t+'</option>').join('')}</select></label>
     <p class="hint">Special patterns use handbook progression. Review and return weeks take priority. Log each side with Track.</p>
-    <div class="fields"><label>Back-off %${number('cut',+c.cut||10,1,60)}</label><label>Ceiling kg${opt('max',c.max)}</label></div>
-    <label>Available kg · exact list for this lift<input name="loads" placeholder="10, 12, 15, 17.5, 20" maxlength="500" value="${esc(c.loads?.join(', ')||'')}"></label>
-    <p class="hint">Leave blank to use your normal increments. The list replaces regular spacing within gym limits. Unavailable targets need manual review.</p>
-    <label>Machine, grip or stance for new records<input name="setup" maxlength="50" value="${esc(c.setup||'')}" placeholder="Cable 2 · wide grip"></label>
+    <div class="fields load-pair"><label>Back-off %${number('cut',+c.cut||10,1,60)}</label><label>Load unit<select name="precisionUnit"><option>kg</option><option>lb</option></select></label></div>
+    ${assisted?'<p class="hint">Enter the assistance provided by the machine.</p>':paired?'<p class="hint">Enter one dumbbell per hand, even when logging the combined pair.</p>':''}
+    <label>Ceiling <span data-load-unit></span> · optional${opt('max')}</label>
+    <label>Available weights <span data-load-unit></span><input name="loads" autocomplete="off" maxlength="1500"></label>
+    <p class="hint">Separate weights with commas or spaces. This list replaces regular steps within gym limits. Leave blank to use normal increments.</p>
+    <p class="tip" id="load-preview" role="status"></p>
+    <label>Machine, grip or stance for new records<input name="setup" maxlength="50" value="${esc(c.setup||'')}" placeholder="Cable 2 · wide grip" ${tracked?'disabled':''}></label>
+    ${tracked?'<p class="hint">Change setup before starting your next session.</p>':''}
     ${report?'<details><summary>Best lifts by setup</summary>'+report+'</details>':''}
-    <h3 class="spaced">Week ${week()+1} only</h3><p>Optional override for all sets. Clear the load to resume normal progression.</p>
-    <div class="fields"><label>Load kg${opt('kg',o?.kg)}</label><label>Reps${number('reps',o?.reps||e.low,1,999)}</label></div>${submit('Save load options')}`,f=>{
-      const loads=[...new Set(f.get('loads').split(/[,\s]+/).filter(Boolean).map(Number))].sort((a,b)=>a-b);
-      const max=f.get('max')===''?null:+f.get('max'),mode=f.get('mode');
-      if(loads.some(x=>!Number.isFinite(x)||x<0||x>2000||round(x)!==x)||loads.length&&loads[0]>(max??2000))return $('#error').textContent='Check the list and ceiling. Use kg with at most two decimals.';
-      if(mode&&loadRule(e,week()).mode!=='regular')return $('#error').textContent='Select Handbook in progression settings before choosing a special pattern.';
-      (prefs.fine??={})[e.id]={...c,loads,max,cut:+f.get('cut'),mode,setup:f.get('setup').trim()};
-      prefs.overrides??={};delete prefs.overrides[key];
-      if(f.get('kg')!=='')prefs.overrides[key]={kg:+f.get('kg'),reps:+f.get('reps')};
-      storePrefs();dialog.close();render();toast('Load options saved');
+    <h3 class="spaced">Week ${nextWeek} only</h3><p>Optional override for all sets. Clear the load to resume normal progression.</p>
+    <div class="fields load-pair"><label>${assisted?'Assistance':paired?'Per hand':'Load'} <span data-load-unit></span>${opt('kg')}</label><label>Reps${number('reps',o?.reps||e.low,1,999)}</label></div>
+    <p class="hint" id="override-preview" role="status"></p>${submit('Save load options')}`,f=>{
+      const fail=message=>$('#error').textContent=message;
+      if(when!==clockId()||gym!==prefs.gym||session()[i]?.id!==e.id||tracked!==draftSets(state,e,week()).length||
+        JSON.stringify([prefs.fine?.[e.id]||{},prefs.overrides?.[id],gearFor(e)])!==initial||
+        $('#rf-conflict')||!currentStorage([key,coachKey]))return fail('Training or settings changed. Reopen this lift before saving.');
+      const error=preview();
+      if(error)return fail(error);
+      const mode=f.get('mode');
+      if(mode&&loadRule(e,week()).mode!=='regular'&&mode!==c.mode)return fail('Select Handbook in progression settings before choosing a special pattern.');
+      const config={...c,loads:loads.map(x=>x.kg),max:max?.kg??null,cut:+f.get('cut'),mode,setup:tracked?c.setup||'':f.get('setup').trim()};
+      const labels=loads.filter(x=>x.lb);
+      if(labels.length)config.loadLabels=Object.fromEntries(labels.map(x=>[x.kg,x.lb]));
+      else delete config.loadLabels;
+      if(max?.lb)config.maxLb=max.lb;else delete config.maxLb;
+      const old={fine:prefs.fine,overrides:prefs.overrides};
+      prefs.fine={...old.fine,[e.id]:config};
+      prefs.overrides={...old.overrides};
+      if(override)prefs.overrides[id]={...override,reps:+f.get('reps')};
+      else delete prefs.overrides[id];
+      if(!storePrefs()){
+        for(const k of Object.keys(old))if(old[k]===undefined)delete prefs[k];else prefs[k]=old[k];
+        return fail('Load options could not be saved. Check storage and try again.');
+      }
+      dialog.close();render();toast('Load options saved');
   });
+  const fields=$('#dialog form').elements,picker=fields.precisionUnit;
+  function read(raw,previous){
+    if(raw==='')return null;
+    const n=Number(raw);
+    if(!/^(?:\d+\.?\d{0,2}|\.\d{1,2})$/.test(raw)||n>loadInUnit(2000,u)||u==='lb'&&n>0&&n<.02)return false;
+    if(previous&&show(previous)===n)return previous;
+    return label(loadInKg(n,u),u==='lb'?n:null);
+  }
+  function preview(){
+    const hint=$('#load-preview'),note=$('#override-preview'),alt=u==='lb'?'kg':'lb';
+    note.textContent='';
+    const items=fields.loads.value.trim().split(/[,\s]+/).filter(Boolean);
+    const prior=new Map(loads.map(x=>[show(x),x])),values=[...new Set(items)].map(s=>read(s,prior.get(+s)));
+    const limit=read(fields.max.value,max),target=read(fields.kg.value,override);
+    if(!fields.max.validity.valid||!fields.kg.validity.valid||limit===false||target===false||values.includes(false)||!items.length&&fields.loads.value.trim())
+      return hint.textContent='Use 0 to '+loadInUnit(2000,u)+' '+u+' with up to two decimals.'+(u==='lb'?' Smallest positive load is 0.02 lb.':'');
+    const unique=new Map(values.map(x=>[x.kg,x]));
+    if(values.some(x=>show(unique.get(x.kg))!==show(x)))return hint.textContent='Two weights round to the same kg. Leave just one of them.';
+    loads=[...unique.values()].sort((a,b)=>a.kg-b.kg);max=limit;override=target;
+    const cap=Math.min(max?.kg??2000,gear?.max??2000),min=gear?.min??0;
+    const within=x=>x.kg<=cap&&x.kg>=min,usable=loads.filter(within);
+    if(loads.length&&!usable.length)return hint.textContent='No listed weights fit the ceiling and current gym limits.';
+    hint.textContent=(loads.length?'Available · '+usable.map(x=>show(x,alt)).join(' · ')+' '+alt+
+      (usable.length<loads.length?' · '+(loads.length-usable.length)+' outside limits':''):'Using normal increments.')+
+      (max?' Ceiling · '+show(max,alt)+' '+alt+'.':'');
+    if(override){
+      const mismatch=!within(override)||loads.length&&!usable.some(x=>x.kg===override.kg)||!loads.length&&gearWeight(gear,override.kg)!==override.kg;
+      note.textContent='Week '+nextWeek+' · '+show(override,alt)+' '+alt+(mismatch?' · Outside available weights. The target may be adjusted or need review.':'');
+    }
+    return '';
+  }
+  function refresh(){
+    picker.value=u;
+    dialog.querySelectorAll('[data-load-unit]').forEach(x=>x.textContent=u);
+    fields.max.max=fields.kg.max=loadInUnit(2000,u);
+    fields.max.value=show(max);fields.kg.value=show(override);
+    fields.loads.value=loads.map(x=>show(x)).join(', ');
+    fields.loads.placeholder=u==='lb'?'20, 25, 35, 40':'10, 12, 15, 17.5';
+    preview();
+  }
+  for(const field of [fields.loads,fields.max,fields.kg])field.oninput=()=>{$('#error').textContent='';preview();};
+  picker.onchange=()=>{
+    if(preview()){picker.value=u;return;}
+    u=picker.value;refresh();
+  };
+  refresh();
 }
 function setComparison(e,last,t,current,draft,w=week(),d=day()){
   const key=detailId(e,w),perHand=[1,2].includes(prefs.pairEntry?.[e.id]);
