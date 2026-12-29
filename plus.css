@@ -141,4 +141,21 @@ dialog .timed-row{background:var(--bg)}
 .copy-feedback{flex:1 0 100%;color:var(--muted);font-size:12px;justify-content:space-between;scroll-margin-block:95px}
 .copy-feedback span{flex:1}
 #copy-lift{margin-bottom:10px}
+.lift .set-grid{container-type:inline-size}
+.set-comparison{table-layout:fixed;line-height:1.45}
+.set-comparison caption{color:var(--muted);text-align:left;padding:6px 3px 10px;font-size:13px}
+.set-comparison th:first-child{width:38px}
+.set-comparison td>span{display:none}
+.set-comparison small{display:block;color:var(--muted);font-size:12px;font-weight:500;margin-top:3px}
+.set-comparison .next-row{background:color-mix(in srgb,var(--orange) 8%,transparent)}
+.set-comparison .next-row b{color:var(--orange);font-size:12px}
+@container (max-width:390px){
+  .set-comparison thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+  .set-comparison,.set-comparison caption,.set-comparison tbody{display:block}
+  .set-comparison tbody tr{display:grid;grid-template-columns:27px minmax(0,1fr);padding:8px 0;border-top:1px solid var(--border);font-size:13px}
+  .set-comparison tbody th:first-child{grid-row:1/4;width:auto;padding:3px;border:0}
+  .set-comparison tbody td{display:grid;grid-template-columns:52px minmax(0,1fr);gap:4px;padding:3px;border:0}
+  .set-comparison tbody td>span{display:block;color:var(--muted);font-size:12px;font-weight:500}
+  .set-comparison tbody td>div{text-wrap:pretty}
+}
 @media(max-width:380px){.copy-contents table{font-size:12px}.copy-contents :is(th,td){padding:8px 2px}}

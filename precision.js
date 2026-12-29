@@ -92,20 +92,61 @@ function preciseLift(i){
       storePrefs();dialog.close();render();toast('Load options saved');
   });
 }
+function setComparison(e,last,t,current,draft){
+  const key=detailId(e),perHand=[1,2].includes(prefs.pairEntry?.[e.id]);
+  const saved=current||(draft.length?{
+    weights:draft.map(s=>s[0]),reps:draft.map(s=>s[1]),
+    methods:state.pendingMethods?.[key],restBefore:state.draftRest?.[key],
+    perHand,loadMode:loadRule(e,week()).mode==='assisted'?'assisted':undefined
+  }:null);
+  const sub=text=>'<small>'+esc(text)+'</small>';
+  const show=(r,j)=>{
+    if(r?.weights[j]==null)return '—';
+    const rest=r.restBefore?.[j];
+    return esc(loggedSetText(r,j))+(rest?sub('Rest '+clockFormat(rest*1000)):'');
+  };
+  const target=j=>{
+    if(saved?.methods?.[j]?.kind==='extra')return '—';
+    const adjusted=draft.length&&prefs.liveAdjust&&prefs.strongSets?.[key]?.[j];
+    const p=adjusted||t?.parts?.[j]||t;
+    if(!p)return range(e)+' reps';
+    if(p.manual||t?.manual)return 'Review load';
+    if(p.side)return esc(methodLabel(p.side));
+    const assisted=p.assisted||t?.assisted;
+    const load=loggedLoad({perHand,loadMode:assisted?'assisted':''},p.kg);
+    const pair=!assisted&&p.kg>0&&prefs.pairEntry?.[e.id]===2;
+    return esc(load+' × '+p.reps)+(pair?sub(displayLoad(p.kg*2)+' '+unit()+' combined'):'')+(adjusted?sub('Adjusted'):'');
+  };
+  const change=j=>{
+    if(!current||!last||!!current.perHand!==!!last.perHand||!earlierAttempts([last],current,j).length)return '';
+    const delta=current.reps[j]-last.reps[j];
+    return delta?sub((delta>0?'+':'')+delta+' rep'+(Math.abs(delta)===1?'':'s')+' vs last'):'';
+  };
+  const result=current?'Logged':'Today';
+  const cell=(label,value)=>'<td><span aria-hidden="true">'+label+'</span><div>'+value+'</div></td>';
+  const when=(w,d)=>'W'+w+' D'+(d+1);
+  const context=(last?'Last '+when(last.week,last.day)+' · ':'')+'Workout '+when(week(),day());
+  return '<table class="set-comparison"><caption>'+context+'</caption>'+
+    '<thead><tr><th scope="col">Set</th><th scope="col">Last</th><th scope="col">Target</th><th scope="col">'+result+'</th></tr></thead><tbody>'+
+    Array.from({length:e.sets},(_,j)=>{
+      const next=!current&&j===draft.length;
+      return '<tr'+(next?' class="next-row"':'')+'><th scope="row">'+(j+1)+'</th>'+
+        cell('Last',show(last,j))+cell('Target',target(j))+
+        cell(result,next?'<b>Up next</b>':show(saved,j)+change(j))+'</tr>';
+    }).join('')+'</tbody></table>';
+}
 function liftGrid(e,i,last,t,current,draft){
-  const preview=(r,j)=>r?.methods?.[j]?methodLabel(r.methods[j]):r?.weights[j]!=null?displayLoad(r.weights[j])+' × '+r.reps[j]:'—';
   const prev=last&&prefs.lastNotes?.[detailId(last,last.week)];
   const conf=t?.parts?patternRate(e,t):odds(e,t,week()),plateau=liftMilestones(state.history,e.id,week()).plateau;
   const available=!current&&!draft.length;
   return `<details class="set-grid"><summary>Sets &amp; targets${plateau?' · review plateau':''}</summary>
-    <div class="station-box"></div><table><thead><tr><th>Set</th><th>Last</th><th>Target</th><th>Today</th></tr></thead><tbody>${Array.from({length:e.sets},(_,j)=>{
-      const p=t?.parts?.[j]||t;
-      return '<tr><td>'+(j+1)+'</td><td>'+preview(last,j)+'</td><td>'+(p?.side?methodLabel(p.side):p?displayLoad(p.kg)+' × '+p.reps:'—')+'</td><td>'+(draft[j]?displayLoad(draft[j][0])+' × '+draft[j][1]:preview(current,j))+'</td></tr>';
-    }).join('')}</tbody></table>
+    <div class="station-box"></div>${setComparison(e,last,t,current,draft)}
+    ${current?'<p>Targets reflect current settings.</p>':''}
     ${last&&prefs.misses?.[detailId(last,last.week)]?'<p>Last miss · '+esc(prefs.misses[detailId(last,last.week)])+'</p>':''}${prev?'<p>Last note · '+esc(prev)+'</p>':''}${conf?'<p>'+esc(conf)+'</p>':''}
     ${plateau?'<p>Three flat sessions. Review a variation before changing your plan.</p>'+(e.choices?.length>1?btn('rotate-lift:'+i,'Plan a short rotation','textbutton'):btn('more:'+i,'Review alternatives','textbutton')):''}
     <div class="feature-grid">${available&&t&&!t.manual?btn('hit:'+i,'Hit all','primary')+(t.parts?.[0]?.side?'':btn('last-miss:'+i,'Missed last set','secondary')+btn('beat:'+i,'Exceeded','secondary')):''}
-    ${draft.length?'':btn('log:'+i,'Custom entry','secondary')}${current?'':btn('train:'+i,'Track sets','secondary')}
+    ${draft.length?'':btn('log:'+i,'Custom entry','secondary')}${current?'':btn('train:'+i,draft.length?'Resume set '+(draft.length+1):'Track sets','secondary')}
+    ${last||current?btn('compare-sets:'+i,'Compare sets','secondary'):''}
     ${btn('precise:'+i,'Load options','secondary')}${e.from&&available?btn('exchange:'+i,'Swap today','secondary'):''}${btn('lift-log:'+i,'Lift history','secondary')+btn('station:'+i,'Setup photo','secondary')}</div></details>`;
 }
 function quickActual(i,miss){
