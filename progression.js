@@ -2,7 +2,7 @@
 const unit=()=>prefs.pounds?'lb':'kg';
 const displayLoad=kg=>kg===''?'':round(kg*(prefs.pounds?2.20462262:1));
 const inputLoad=v=>round(v/(prefs.pounds?2.20462262:1));
-const ruleNames={regular:'Handbook',individual:'Progress each set separately',assisted:'Assisted · reduce assistance',body:'Added weight · adjust for body mass',percent:'Percentage of training max',bank:'Total reps · rep bank',steady:'Fixed load · progress reps'};
+const ruleNames={regular:'Handbook',gradual:'Gradual · increase one set at a time',individual:'Progress each set separately',assisted:'Assisted · reduce assistance',body:'Added weight · adjust for body mass',percent:'Percentage of training max',bank:'Total reps · rep bank',steady:'Fixed load · progress reps'};
 let weighIns=[];
 async function refreshMass(){
   try{const manual=(await journalStore('measurements','getAll')).filter(x=>x.values[0]>0);
@@ -20,6 +20,39 @@ function targetText(e,t){
   if(t.parts?.[0]?.side)return t.parts.map(p=>methodLabel(p.side)).join(" / ");
   if(t.parts)return t.parts.map(p=>displayLoad(p.kg)+' × '+p.reps).join(' / ')+' ('+unit()+' × reps)';
   return (t.assisted?displayLoad(t.kg)+' '+unit()+' assistance':weightText(t.kg))+' · '+e.sets+' × '+t.reps+' reps';
+}
+// Reconstruct the stage from the last completed working sets. No separate counter
+// can drift when a workout is corrected, missed, linked or restored.
+function gradualTarget(e,r,base){
+  const low=Math.min(...r.weights),top=Math.max(...r.weights);
+  if(e.sets<2||base.manual)return base;
+  if(!low&&base.kg>0)return {kg:0,reps:e.high,why:'Gradual · choose a first added weight manually',manual:true};
+  if(!low)return base;
+  const repeat=why=>({kg:low,reps:e.low,why});
+  if(r.weights.length!==e.sets||r.methods?.some(m=>m?.kind==='sides'))
+    return repeat('Gradual · establish a full set of working loads first');
+  if(r.reps.some(n=>n<e.low))return low===top?base:repeat('Missed minimum · rebuild at the lighter load');
+  const config=prefs.fine?.[e.id],gear=gearFor(e);
+  const cap=Math.min(2000,config?.max??2000,gear?.max??2000);
+  const choices=config?.loads?.filter(x=>Number.isFinite(x)&&x<=cap&&x>=(gear?.min??0));
+  const available=kg=>kg<=cap&&(choices?.length?choices.includes(kg):gearWeight(gear,kg)===kg);
+  if(!available(low)||!available(top))return {...repeat('Equipment changed · review working loads'),manual:true};
+  const count=low===top?0:r.weights.indexOf(low);
+  if(r.weights.some((kg,i)=>kg!==(i<count?top:low))||top>low*1.1+.00001)
+    return repeat('Mixed loads · rebuild from the lightest weight');
+  const held=r.hold||prefs.adaptive&&r.rating==='Difficult';
+  if(!count&&(held||r.reps.some(n=>n<e.high)))return base;
+  const next=count?top:choices?.length?Math.min(...choices.filter(x=>x>low)):base.kg;
+  if(!Number.isFinite(next)||next<=low||next>low*1.1+.00001||!available(next))
+    return {kg:low,reps:e.high,why:'Gradual · no higher available weight within 10% and your limits'};
+  const ready=!held&&r.reps.slice(count).every(n=>n>=e.high);
+  const total=count+Number(ready);
+  const parts=r.weights.map((kg,i)=>({
+    kg:i<total?next:low,
+    reps:i===count&&ready?e.low:Math.min(e.high,r.reps[i]+Number(!held))
+  }));
+  const why=held?'Repeat the same sets':ready?'Increase one set':'Build lighter sets to '+e.high+' reps';
+  return {...parts[0],parts,why:why+' · '+total+' of '+e.sets+' at '+weightText(next)};
 }
 function standardTarget(e,previous,w=week()){
   previous=profileResult(e,previous,w);
@@ -49,6 +82,8 @@ function standardTarget(e,previous,w=week()){
     return t;
   }
   if(!r&&seed&&seed.w<=w&&!prefs.gymSpecific?.[e.id])return custom(seed.kg,seed.n,'Copied starting target');
+  if(r&&rule.mode==='gradual'&&!lighter&&!review&&!(prefs.adaptive&&r.rating==='Failed'))
+    return gradualTarget(e,r,base);
   if(r&&(lighter||review||r.hold||prefs.adaptive&&['Difficult','Failed'].includes(r.rating)))return base;
   if(r&&rule.mode==='bank')return bankTarget(e,r,step,custom,base,rule);
   if(r&&rule.mode==='regular'&&rule.protect&&oneOffMiss(e,r))return {...base,kg:Math.min(...r.weights),reps:e.low,manual:true,why:'Single dip after two successes · review the last weight before repeating'};
@@ -88,6 +123,7 @@ function progressionPanel(e){
     <p class="tip">${previous?'W'+previous.week+' · '+summary(previous)+'<br>':''}${t?.why||'Log a starting load to establish a baseline.'}<br>Range ${range(e)} · step ${weightText(gearFor(e)?.step||e.step)}. The handbook uses the lowest completed working set. Drop and skipped sets are excluded.</p>
     ${trial?'<p>Trial W'+saved.start+'–'+(saved.start+trial-1)+' · '+(w>=saved.start+trial?'finished':'in progress')+'<br>Before · '+(before?summary(before):'No baseline')+'<br>Trial · '+(during?summary(during):'Awaiting results')+'</p>':''}
     <label>Method on this device<select name="mode">${Object.entries(ruleNames).map(([key,title])=>'<option value="'+key+'" '+(saved.mode===key?'selected':'')+'>'+title+'</option>').join('')}</select></label>
+    <p class="tip" id="gradual-help">Reach ${e.high} reps on every set. Next time, only the first set goes up. Keep at least ${e.low} reps on heavier sets and ${e.high} on lighter ones to move one more set up. Increases stay within 10% and your equipment limits. Use two or more weighted sets.</p>
     <div id="max-fields" class="fields"><label>Training max (kg)${number('max',Number(saved.max)||100,.01,2000,.01)}</label><label>Percent${number('percent',Number(saved.percent)||75,1,100,.5)}</label></div>
     ${smartFields(e,saved)}<label>Trial weeks · 0 for ongoing${number('weeks',0,0,52)}</label>
     <p class="hint">A trial returns to your prior method automatically. For assistance, enter the machine counterweight. Body mass uses weigh-ins saved at the time of the lift and today. Always review a new method before accepting.</p>${submit('Save progression')}`,data=>{
@@ -100,7 +136,11 @@ function progressionPanel(e){
       if(state.links?.[e.id])for(const [id,group] of Object.entries(state.links))if(group===state.links[e.id]){prefs.training[id]=choice;prefs.gymSpecific[id]=data.has('isolate');prefs.learnLift[id]=data.has('learnLift');}
       storePrefs();dialog.close();render();
     });
-  const select=$('#dialog [name=mode]');select.onchange=()=>{$('#max-fields').hidden=select.value!=='percent';$('#bank-field').hidden=select.value!=='bank';};select.onchange();
+  const select=$('#dialog [name=mode]');select.onchange=()=>{
+    $('#max-fields').hidden=select.value!=='percent';
+    $('#bank-field').hidden=select.value!=='bank';
+    $('#gradual-help').hidden=select.value!=='gradual';
+  };select.onchange();
 }
 function trainingPreferences(){
   modal('Gym controls',`${[...quickSettings,['focusMode','Focus mode'],['swipe','Swipe between pending exercises'],['smartRest','Extra 30 seconds after missed reps'],['fatigue','Suggest a change when reps fall'],['voice','Speak the last 3 seconds of rest'],['pounds','Log workouts in pounds']].map(([k,n])=>'<label class="checkbox"><input type="checkbox" name="'+k+'" '+(prefs[k]?'checked':'')+'>'+n+'</label>').join('')}
