@@ -11,10 +11,14 @@ function btn(action, label, cls = '', title = '', disabled = false) {
 const key = 'repflow.v1';
 const dialog = $('#dialog');
 const main = $('#main');
+let priorInstall=false;
 let state = fresh(), page = 'workout', filter = '', toastTimeout, storageOK = true;
 try {
   const saved = localStorage.getItem(key);
-  if (saved) state = validate(JSON.parse(saved));
+  if (saved) {
+    state = validate(JSON.parse(saved));
+    priorInstall=true;
+  }
 } catch { storageOK = false; }
 const split = () => state.split;
 const position = () => state.positions[split()];
@@ -541,6 +545,9 @@ document.addEventListener('click',event=>{
     case 'last-miss':case 'beat':return quickActual(i,action==='last-miss');
     case 'lift-log':return liftLog(i);
     case 'hub':return toolsHub();
+    case 'progression-list':return progressionList();
+    case 'busy':return busyEquipment();
+    case 'measured-history':return measuredHistory();
     case 'routines':return routines();
     case 'routine-open':return routineOpen(i,+button.dataset.action.split(':')[2]);
     case 'routine-day':return routineDay(i);

@@ -6,7 +6,7 @@ const toolRows=[
   ['body-plus','activity','Body progress'],['awards-plus','trophy','Awards & recap'],
   ['layout-plus','layers','Display & shortcuts'],['vault','circle-check','Security & backups']
 ];
-const extraPins=[...toolRows,['timed-home','timer','Timed exercises'],['recovery-calendar','calendar-days','Recovery calendar'],['health-import','activity','Samsung Health'],['timer','timer','Timer'],['gallery','activity','Photos'],['weekly-coach','history','Review'],['plates','weight','Plates'],['meal-week','book-open','Meal planner']];
+const extraPins=[...toolRows,['progression-list','trending-up','Progression by lift'],['accessory-groups','layers','Accessory groups'],['measured-history','timer','Measured rest history'],['timed-home','timer','Timed exercises'],['recovery-calendar','calendar-days','Recovery calendar'],['health-import','activity','Samsung Health'],['timer','timer','Timer'],['gallery','activity','Photos'],['weekly-coach','history','Review'],['plates','weight','Plates'],['meal-week','book-open','Meal planner']];
 const navRows=[['workout','dumbbell','Workout'],['program','calendar-days','Program'],['progress','chart-no-axes-combined','Progress'],['insights','activity','Insights'],['nutrition','book-open','Nutrition'],['hub','layers','More']];
 const screenLayouts={
   simple:['Simple','See the next set and your lifts first. Pinned tools and widgets stay saved.'],
@@ -99,10 +99,10 @@ function layoutPlus(){
   };
 }
 function globalSearch(){
-  const results=[];
-  const add=(category,label,fn)=>results.push({label:category+' · '+label,fn});
-  for(const [a,,t] of [...extraPins,['screen-layout','','Choose layout'],['settings','','Settings'],['privacy','','Privacy PIN'],['coaching','','Coaching & equipment'],['schedule-setup','','Schedule & reminders'],['training-prefs','','Gym controls and units'],['transfer','','Backup & migration'],['profile','','Appearance and profile'],['home-layout','','Home layout']]){
-    add('Tools',t,()=>{if(!runTool(a)){const b=document.createElement('button');b.type='button';b.dataset.action=a;dialog.append(b);b.click();b.remove();}});
+  const results=[],tools=toolDirectory();
+  const add=(category,label,fn,tool)=>results.push({label:category+' · '+label,fn,tool});
+  for(const [a,,t] of tools){
+    add('Tools',t,()=>{if(!runTool(a)){const b=document.createElement('button');b.type='button';b.dataset.action=a;dialog.append(b);b.click();b.remove();}},a);
   }
   for(let d=0;d<split();d++)session(d).forEach(e=>add('Exercise',e.name+' · '+nameOfDay(d),()=>modal(e.name,'<p>'+nameOfDay(d)+' · '+countText(e)+'</p>'+setupRecords(e)+(d===day()?btn('more:'+session().findIndex(x=>x.id===e.id),'Open exercise','primary wide'):btn('program','View program','secondary wide')))));
   menuFoods().forEach(x=>add('Food',x.name,()=>editFood(undefined,{...x,qty:x.qty||1})));
@@ -110,7 +110,9 @@ function globalSearch(){
   modal('Search Repflow','<label>Exercises, foods, logs or settings<input type="search" id="find-rf" maxlength="80" autofocus></label><div id="rf-hits"></div>');
   const input=$('#find-rf');
   input.oninput=()=>{
-    const list=results.filter(x=>x.label.toLowerCase().includes(input.value.trim().toLowerCase())).slice(0,60);
+    const query=input.value.trim().toLowerCase(),words=toolWords(query);
+    const matches=new Set((words.length?matchingTools(tools,words):tools.slice(0,12)).map(([a])=>a));
+    const list=results.filter(x=>x.tool?matches.has(x.tool):x.label.toLowerCase().includes(query)).slice(0,60);
     $('#rf-hits').innerHTML=list.map((x,i)=>btn('found:'+i,esc(x.label),'secondary wide')).join('')||'<p>No matches yet.</p>';
     $('#rf-hits').querySelectorAll('button').forEach((b,i)=>b.onclick=list[i].fn);
   };input.oninput();

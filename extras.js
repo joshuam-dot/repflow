@@ -2,22 +2,93 @@
 function programTools(){
   return '<div class="analysis-links">'+btn('routines','Custom programs','toolbtn')+btn('carry','Carry over lifts','toolbtn')+btn('future','Calendar & breaks','toolbtn')+pausedLifts()+'</div>';
 }
-function toolsHub(){
-  const visible=new Set(navOrder(navRows).map(([id])=>id));
-  const hiddenPages=navRows.filter(([id])=>!visible.has(id));
-  const sections=[
-    ...(hiddenPages.length?[['Pages',hiddenPages]]:[]),
+function toolSections(){
+  return [
     ['Quick access',toolRows],
     ['Today',[['today-panel','calendar-days','Daily briefing'],['health-import','activity','Samsung Health'],['workout-menu','dumbbell','Workout setup'],['home-layout','layers','Home layout'],['patterns','clock-3','Recovery patterns'],['performance','trending-up','Performance'],['stockroom','book-open','Food & stock'],['migration','history','Phone transfer']]],
     ['Training',[['training-prefs','timer','Gym controls'],['routines','layers','Custom programs'],['future','calendar-days','Calendar & breaks'],['load-tool','weight','Adjustable weights'],['busy','repeat-2','Equipment in use'],['library','book-open','Exercise library']]],
     ['Activity & food',[['cardio','activity','Cardio & steps'],['intervals','timer','Intervals'],['recovery-day','clock-3','Recovery day'],['food-tools','book-open','Meal planning']]],
     ['Your progress',[['growth','target','Muscle dashboard'],['journey','trophy','My journey'],['history-search','history','Search & notebook'],['check-data','circle-check','Data checks']]]];
-  modal('More',layoutButton()+sections.map(([heading,links],i)=>{
-    const grid='<div class="feature-grid">'+links.map(([id,glyph,n])=>btn(id,icon(glyph,17)+n,'toolbtn')).join('')+'</div>';
+}
+const toolAliases={
+  'gym-desk':'measure rest tracking finish time partner swipe notifications',
+  'measured-history':'recorded rest times between sets',
+  'timed-home':'planks holds carries stopwatch hangs seconds',
+  'accessory-groups':'accessories templates recurring reusable groups',
+  'accessory-lab':'accessory lifts muscles',
+  'progression-list':'gradual progression overload micro progression assistance weights targets rep bank handbook',
+  'recovery-calendar':'sleep steps heart rate energy activity',
+  'screen-layout':'simple standard advanced custom tabs navigation',
+  'layout-plus':'pins theme light dark',
+  'health-import':'samsung health connect sleep steps',
+  'vault':'cloud backup restore security passphrase',
+  'training-prefs':'units kg pounds lb lbs',
+  'transfer':'backup migration export import',
+  'release':'whats new updates changes',
+  'busy':'busy equipment occupied reorder queue',
+  'plates':'plate calculator barbell',
+  'timer':'rest countdown',
+  'history-search':'notes diary'
+};
+function toolDirectory(){
+  const tools=[...toolSections().flatMap(([,links])=>links),...extraPins,
+    ['screen-layout','layers','Choose layout'],['release','zap','What’s new'],
+    ['settings','settings','Settings'],
+    ['privacy','circle-check','Privacy PIN'],['coaching','dumbbell','Coaching & equipment'],
+    ['schedule-setup','calendar-days','Schedule & reminders'],['transfer','history','Encrypted transfer'],
+    ['profile','activity','Appearance and profile'],...navRows.filter(([a])=>a!=='hub')];
+  return [...new Map(tools.map(row=>[row[0],row])).values()];
+}
+function toolWords(text){
+  return text.toLowerCase().replace(/[’']/g,'').replace(/[-&·]+/g,' ').trim().split(/\s+/).filter(Boolean);
+}
+function matchingTools(tools,words){
+  const exact=[],partial=[];
+  for(const row of tools){
+    const [action,,title]=row,terms=toolWords(title+' '+(toolAliases[action]||''));
+    if(words.every(w=>terms.includes(w)))exact.push(row);
+    else if(words.every(w=>terms.some(t=>t.includes(w))))partial.push(row);
+  }
+  // A query like "rest" should not surface restore controls.
+  return exact.length?exact:partial;
+}
+function toolsHub(){
+  const visible=new Set(navOrder(navRows).map(([id])=>id));
+  const hiddenPages=navRows.filter(([id])=>!visible.has(id));
+  const sections=[...(hiddenPages.length?[['Pages',hiddenPages]]:[]),...toolSections()];
+  const gridOf=links=>'<div class="feature-grid">'+links.map(([id,glyph,n])=>btn(id,icon(glyph,17)+n,'toolbtn')).join('')+'</div>';
+  modal('More','<input type="search" id="tool-filter" aria-label="Find a tool" placeholder="Find a tool · try sleep" maxlength="64" enterkeyhint="search">'+
+    '<div id="filtered-tools" hidden></div><div id="all-tools">'+layoutButton()+sections.map(([heading,links],i)=>{
+    const grid=gridOf(links);
     return prefs.collapseTools?'<details class="checklist" '+(!i||heading==='Quick access'?'open':'')+'><summary>'+heading+'</summary>'+grid+'</details>':'<h3 class="spaced">'+heading+'</h3>'+grid;
   }).join('')+
-    '<p class="hint">Tools work on this device. Include settings and nutrition in your encrypted export to keep activity, notes and food plans.</p>'+btn('transfer','Encrypted transfer','secondary wide'));
-  $('[data-action="busy"]').onclick=busyEquipment;
+    '<p class="hint">Tools work on this device. Include settings and nutrition in your encrypted export to keep activity, notes and food plans.</p>'+btn('transfer','Encrypted transfer','secondary wide')+btn('release','What’s new','textbutton wide')+'</div>');
+  const input=$('#tool-filter'),hits=$('#filtered-tools'),all=$('#all-tools'),tools=toolDirectory();
+  input.oninput=()=>{
+    const words=toolWords(input.value);
+    all.hidden=!!words.length;hits.hidden=!words.length;
+    if(!words.length)return hits.replaceChildren();
+    const found=matchingTools(tools,words);
+    hits.innerHTML='<p class="hint" role="status">'+(found.length?found.length+' tool'+(found.length===1?'':'s'):'No matching tools. Try a shorter name.')+'</p>'+
+      gridOf(found)+btn('clear-filter','Show all tools','textbutton wide');
+    hits.querySelector('[data-action="clear-filter"]').onclick=()=>{input.value='';input.oninput();input.focus();};
+  };
+  input.onkeydown=event=>{
+    if(event.key!=='Enter'||event.isComposing)return;
+    event.preventDefault();
+    const results=hits.querySelectorAll('.toolbtn');
+    if(results.length===1)results[0].click();
+    else input.blur();
+  };
+}
+function progressionList(){
+  const rows=session().map((e,i)=>{
+    const w=week()+Number(!!records(state,e.id,week()).current);
+    const mode=loadRule(e,w).mode;
+    return btn('strategy:'+i,esc(e.name)+'<br>W'+w+' · '+esc(ruleNames[mode]||ruleNames.regular),'secondary wide');
+  });
+  modal('Progression by lift','<p>'+esc(nameOfDay(day()))+' · Choose a lift to review its next target and method. Select Gradual to increase one set at a time. Changes only apply after you save.</p>'+
+    (rows.join('')||'<p>No lifts on this day.</p>')+btn('rules','How targets work','textbutton wide'));
 }
 function busyEquipment(){
   const list=session(),later=prefs.later?.[clockId()]||[];

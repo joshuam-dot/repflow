@@ -52,7 +52,6 @@ function gymDesk(){
   });
   $('[data-action=quick-start]').onclick=()=>{const i=nextExercise();if(i<0)return $('#error').textContent='Nothing else fits. Check the finish time or choose a lift manually.';startClock();train(i);dialog.classList.add('floor-mode','immersive');quickTracking=true;};
   $('[data-action=blocked-now]').onclick=blockedNow;
-  $('[data-action=measured-history]').onclick=measuredHistory;
 
 }
 function blockedNow(){
