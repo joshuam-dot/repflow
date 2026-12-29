@@ -190,7 +190,7 @@ function train(index) {
     <div id="measured-rest" hidden></div>
     ${previousSetLine(e,previous,n)}
     ${target?`<p class="live-target">Target · ${esc(liveSetText(e,target.kg,target.reps,target.assisted,target.side))}${target.manual?" · check equipment":""}</p>`:''}
-    <div class="live-inputs">${stepInput('kg',(loadRule(e,week()).mode==='assisted'?'Assistance':eachLabel(e))+' ('+unit()+')',entryLoad(e,kg),entryLoad(e,2000),entryLoad(e,gearFor(e)?.step||e.step))}${stepInput('reps',e.name==='Dumbbell Lunges'?'Reps per leg':'Reps',reps,999,1)}</div>
+    <div class="live-inputs">${stepInput('kg',(loadRule(e,week()).mode==='assisted'?'Assistance':eachLabel(e))+' ('+unit()+')',entryLoad(e,kg),entryLoad(e,2000),prefs.pounds&&poundStack(gearFor(e))?round(gearFor(e).lb.step*pairFactor(e)):entryLoad(e,gearFor(e)?.step||e.step))}${stepInput('reps',e.name==='Dumbbell Lunges'?'Reps per leg':'Reps',reps,999,1)}</div>
     <div id="copy-sets"></div>${setControls(e,index)}${quickReps('live')}
     <p class="hint">Use 0 reps for a missed set. ${assistanceEntry(e)?'Enter the machine assistance directly.':pairFactor(e)===2?'Enter both dumbbells combined.':'Enter added weight for bodyweight lifts, or weight per hand for dumbbells.'}</p>
     ${final?rirControl():''}${missChoice()}

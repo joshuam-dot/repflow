@@ -39,6 +39,11 @@
 #dialog .goal-fields label{min-width:0}
 #goal-basis,#goal-conversion,.goal-title{overflow-wrap:anywhere}
 .rf-light #dialog [data-action="delete-goal"]{color:#a62d26}
+#dialog .equipment-range{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#dialog .equipment-range label{min-width:0}
+#dialog .equipment-range input{padding-inline:6px}
+#equipment-preview{overflow-wrap:anywhere;line-height:1.5;font-variant-numeric:tabular-nums}
+@media(max-width:370px){#dialog .equipment-range{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .goal-row p{margin:4px 0}
 .comparison{display:grid;grid-template-columns:1fr auto auto auto;gap:12px 8px;align-items:center;font-size:12px}
 .comparison b,.comparison small{color:var(--muted)}

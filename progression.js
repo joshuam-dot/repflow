@@ -20,7 +20,10 @@ function loadRule(e,w){
 }
 function targetText(e,t){
   if(!t)return 'Choose first load';
-  const load=p=>loggedLoad({loadMode:p.assisted||t.assisted?'assisted':'',perHand:[1,2].includes(prefs.pairEntry?.[e.id])},p.kg);
+  const load=p=>{
+    const label=equipmentLabel(e,p.kg),assisted=p.assisted||t.assisted,perHand=[1,2].includes(prefs.pairEntry?.[e.id]);
+    return label==null?loggedLoad({loadMode:assisted?'assisted':'',perHand},p.kg):label+' lb'+(assisted?' assistance':perHand?' per hand':'');
+  };
   if(t.parts)return t.parts.map(p=>p.side?methodLabel(p.side):load(p)+' × '+p.reps).join(' / ');
   return load(t)+' · '+e.sets+' × '+t.reps+' reps';
 }
@@ -74,8 +77,8 @@ function standardTarget(e,previous,w=week()){
   if(rule.mode==='assisted'){
     if(!r)return base?{...base,assisted:true,why:'Initial assistance'}:null;
     const kg=Math.max(...r.weights),n=Math.min(...r.reps);
-    if(lighter||n<e.low)return custom(kg+step,e.low,'Increase assistance by one step',true);
-    if(!r.hold&&!review&&n>=e.high&&r.weights.length>=e.sets&&r.weights.every(x=>x===kg)&&kg>0)return custom(kg-step,e.low,'All sets at ceiling · less assistance',true);
+    if(lighter||n<e.low)return custom(kg+(equipmentStep(gear,kg)||step),e.low,'Increase assistance by one step',true);
+    if(!r.hold&&!review&&n>=e.high&&r.weights.length>=e.sets&&r.weights.every(x=>x===kg)&&kg>0)return custom(kg-(equipmentStep(gear,kg,-1)||step),e.low,'All sets at ceiling · less assistance',true);
     return custom(kg,Math.min(e.high,n+Number(!r.hold&&!review)),'Keep assistance · build reps',true);
   }
   const plan=prefs.returnPlan?.[split()],planned=plan?.loads?.[e.id]?.[w-plan.w];
@@ -88,7 +91,7 @@ function standardTarget(e,previous,w=week()){
   if(r&&rule.mode==='gradual'&&!lighter&&!review&&!(prefs.adaptive&&r.rating==='Failed'))
     return gradualTarget(e,r,base);
   if(r&&(lighter||review||r.hold||prefs.adaptive&&['Difficult','Failed'].includes(r.rating)))return base;
-  if(r&&rule.mode==='bank')return bankTarget(e,r,step,custom,base,rule);
+  if(r&&rule.mode==='bank')return bankTarget(e,r,equipmentStep(gear,r.weights[0])||step,custom,base,rule);
   if(r&&rule.mode==='regular'&&rule.protect&&oneOffMiss(e,r))return {...base,kg:Math.min(...r.weights),reps:e.low,manual:true,why:'Single dip after two successes · review the last weight before repeating'};
   if(rule.mode==='percent'&&rule.max>0&&rule.percent>0){
     const exact=rule.max*rule.percent/100;

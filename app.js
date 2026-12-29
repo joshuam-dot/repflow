@@ -389,7 +389,7 @@ function logDialog(e,shortcut='') {
   });
 }
 function options(e, i) {
-  const where=clockId();
+  const where=clockId(),gym=prefs.gym;
   const r = records(state,e.id,week());
   const next=r.current?followingWeek(e):null;
   const target=r.current?null:targetFor(e,r.previous);
@@ -411,13 +411,13 @@ function options(e, i) {
     ${planStepFields(e.step)}
     <p class="hint">Use the smallest increase available for this lift. Each variation keeps separate targets.</p>${submit('Save settings')}
   `,data=>{
-    if(where!==clockId()||!session().some(x=>x.id===e.id)||$('#rf-conflict')||!currentStorage([key,coachKey]))return $('#error').textContent='Workout changed. Reopen your exercise.';
+    if(where!==clockId()||gym!==prefs.gym||!session().some(x=>x.id===e.id)||$('#rf-conflict')||!currentStorage([key,coachKey]))return $('#error').textContent='Workout changed. Reopen your exercise.';
     if(data.has('choice')&&+data.get('choice')!==e.usual){
       const j=+data.get('choice');
       if(!e.choices?.[j]||variationPaused(e,j)||draftSets(state,e,week()).length||records(state,e.id,week()).current)
         return $('#error').textContent='That variation is unavailable this week. Check paused exercises or saved sets.';
     }
-    if(!saveCoachFields(e,data)) return;
+    if(!saveCoachFields(e,data,readGear)) return;
     const {step}=planWeights(data);
     if(step!==e.step){
       state.steps[e.id]=step;
@@ -431,6 +431,7 @@ function options(e, i) {
     save('Exercise settings saved');
   });
   bindGoalFields(e.id);
+  const readGear=bindGearFields(e);
   bindPlanUnits();
 }
 function accessory(parent, abs = false, swap = null, template = null) {

@@ -100,8 +100,19 @@ function assistanceEntry(e){
   return logged?logged.loadMode==='assisted':loadRule(e,w).mode==='assisted';
 }
 const pairFactor=e=>prefs.pairEntry?.[e.id]===2&&!assistanceEntry(e)?2:1;
-const entryLoad=(e,kg)=>kg===''?'':displayLoad(kg*pairFactor(e));
-const readLoad=(e,v)=>round(inputLoad(+v)/pairFactor(e));
+function entryLoad(e,kg){
+  if(kg==='')return '';
+  const label=equipmentLabel(e,kg),factor=pairFactor(e);
+  return label==null?displayLoad(kg*factor):round(label*factor);
+}
+function readLoad(e,v){
+  const factor=pairFactor(e);
+  if(factor===2&&prefs.pounds&&poundStack(gearFor(e))){
+    const kg=loadInKg(+v/2,'lb');
+    if(equipmentLabel(e,kg)===+v/2)return kg;
+  }
+  return round(inputLoad(+v)/factor);
+}
 const eachLabel=e=>pairFactor(e)===2?'Combined pair':prefs.pairEntry?.[e.id]===1?'Per hand':'Weight';
 function checkReps(e,counts){
   return !counts.some(n=>n>Math.max(e.high*2,25))||confirm('Check '+Math.max(...counts)+' reps for '+e.name+'. Is this correct?');

@@ -29,8 +29,42 @@ function rateLift(e,i,j) {
 }
 function gymProfile() { return prefs.profiles.find(g=>g.key===prefs.gym); }
 function gearFor(e) { return gymProfile()?.gear[e.id]; }
+// Store the labels of a pound stack as well as kg limits. Rounding one
+// increment to kg and then multiplying it can skip a pin near the top.
+function poundStack(gear){
+  const lb=gear?.lb;
+  if(!lb||!['min','step','max'].every(k=>Number.isFinite(lb[k])&&lb[k]>=0&&lb[k]<=loadInUnit(2000,'lb')&&
+    round(lb[k])===lb[k]&&loadInKg(lb[k],'lb')===gear[k]))return null;
+  return lb.step>=.02&&lb.max>=.02&&lb.min<=lb.max?lb:null;
+}
+const stackEnd=lb=>Math.floor((lb.max-lb.min+.000001)/lb.step);
+const stackLoad=(lb,n)=>loadInKg(round(lb.min+n*lb.step),'lb');
+function stackPosition(lb,kg){
+  // A logged kg value is rounded to hundredths. Find the highest label
+  // whose rounded kg value fits, including at a half-cent boundary.
+  const limit=(kg+.005)*poundsPerKg;
+  let n=Math.max(0,Math.min(stackEnd(lb),Math.floor((limit-lb.min)/lb.step)));
+  if(n>0&&stackLoad(lb,n)>kg+.000001)n--;
+  return n;
+}
+function equipmentStep(gear,kg,direction=1){
+  const lb=poundStack(gear);
+  if(!lb||!Number.isFinite(kg))return gear?.step;
+  const n=stackPosition(lb,kg);
+  if(stackLoad(lb,n)!==kg||n+direction<0||n+direction>stackEnd(lb))return gear.step;
+  return round(Math.abs(stackLoad(lb,n+direction)-kg))||gear.step;
+}
+function equipmentLabel(e,kg){
+  if(!prefs.pounds||!(kg>0))return null;
+  const lb=poundStack(gearFor(e));
+  if(!lb)return null;
+  const n=stackPosition(lb,kg);
+  return stackLoad(lb,n)===kg?round(lb.min+n*lb.step):null;
+}
 function gearWeight(gear,kg) {
   if(!gear || kg===0) return kg;
+  const lb=poundStack(gear);
+  if(lb)return stackLoad(lb,stackPosition(lb,kg));
   const {min,max,step}=gear;
   return round(min+Math.max(0,Math.floor((Math.min(kg,max)-min+.000001)/step))*step);
 }
@@ -48,13 +82,15 @@ function basicTarget(ex,r,w=week()) {
     return {kg:manual?ex.startKg:kg,reps:ex.low,manual,why:manual?'Check available equipment':'Starting load • build reps'};
   }
   if(!r&&original)return {kg:0,reps:ex.low,manual:true,why:'No working load • choose a start weight'};
+  if(!r)return null;
   const gear=gearFor(ex);
-  const e={...ex,step:gear?.step??ex.step};
+  const kg=Math.min(...r.weights),reps=Math.min(...r.reps);
+  const down=reps<ex.low||prefs.adaptive&&r.rating==='Failed';
+  const e={...ex,step:equipmentStep(gear,kg,down?-1:1)??ex.step};
   const learned=learnedStep(e,w);
   if(learned && !gear && (!state.steps[e.id]||prefs.learnLift?.[e.id]))e.step=learned;
   const t=recommendation(e,r);
   if(!t) return null;
-  const kg=Math.min(...r.weights),reps=Math.min(...r.reps);
   const valid=r.weights.every(w=>w===kg)&&reps>=e.low;
   if(prefs.adaptive && valid && !r.hold) {
     if(r.rating==='Difficult') Object.assign(t,{kg,reps:Math.min(e.high,reps),why:'Difficult • repeat this effort'});
@@ -148,6 +184,71 @@ function bindGoalFields(key){
   if(lift)lift.onchange=()=>{id=lift.value;show();};
   show();
 }
+const gearKeys=['min','step','max'];
+function gearFields(e){
+  const type=assistanceEntry(e)?'Enter the assistance shown on the stack.':
+    [1,2].includes(prefs.pairEntry?.[e.id])?'Use one dumbbell for all three values, even with combined pair entry.':'Enter the total load for this exercise.';
+  return `<div id="equipment-fields">
+    <label>Equipment unit<select name="gearUnit"><option value="kg">kg</option><option value="lb">lb</option></select></label>
+    <div class="fields equipment-range">${['Min','Step','Max'].map((title,i)=>'<label>'+title+' <span data-gear-unit></span>'+
+      number('g'+gearKeys[i],'',0,2000,.01)+'</label>').join('')}</div>
+    <p class="hint">${type} The step is the gap between available weights.</p>
+    <p id="equipment-preview" class="tip" role="status"></p></div>`;
+}
+function bindGearFields(e){
+  const gym=gymProfile();
+  if(!gym)return ()=>null;
+  const form=$('#dialog form'),fields=form.elements,picker=fields.gearUnit;
+  const inputs=gearKeys.map(k=>fields['g'+k]),enabled=fields.gear;
+  const original=gearFor(e)||{min:0,step:e.step,max:200};
+  let u=poundStack(original)?'lb':unit(),gear=original;
+  const values=(g,unit)=>gearKeys.map(k=>unit==='lb'&&poundStack(g)?g.lb[k]:loadInUnit(g[k],unit));
+  const error=()=>!gear?'Check the range. Use a positive step and maximum, with minimum no higher than maximum.':'';
+  function preview(){
+    const note=$('#equipment-preview');
+    if(!gear){note.textContent=error();return;}
+    const lb=poundStack(gear),source=lb||gear;
+    const end=stackEnd(source),n=Math.min(3,end+1);
+    const labels=Array.from({length:n},(_,i)=>round(source.min+i*source.step));
+    const top=round(source.min+end*source.step);
+    if(end>=n)labels.push('…',top);
+    const alt=u==='lb'?'kg':'lb';
+    const [min,step,max]=values(gear,alt);
+    note.textContent='Available · '+labels.join(' · ')+' '+(lb?'lb':'kg')+
+      '. Min '+min+' · step '+step+' · max '+max+' '+alt+'.'+(lb?' Each label is converted separately to kg.':'');
+  }
+  function refresh(){
+    $('#equipment-fields').hidden=!enabled.checked;
+    picker.disabled=!enabled.checked;picker.value=u;
+    form.querySelectorAll('[data-gear-unit]').forEach(el=>el.textContent=u);
+    const raw=gear&&values(gear,u);
+    inputs.forEach((input,i)=>{
+      input.disabled=!enabled.checked;
+      input.min=i?loadInUnit(.01,u):0;input.max=loadInUnit(2000,u);
+      if(raw)input.value=raw[i];
+    });
+    preview();
+  }
+  function read(){
+    const raw=inputs.map(input=>+input.value);
+    if(inputs.some(input=>!input.value||!input.validity.valid)||raw[0]>raw[2]||u==='lb'&&raw[0]>0&&raw[0]<.02)gear=null;
+    else if(values(original,u).every((v,i)=>v===raw[i]))gear=original;
+    else{
+      const [min,step,max]=raw.map(v=>loadInKg(v,u));
+      gear={min,step,max};
+      if(u==='lb')gear.lb={min:raw[0],step:raw[1],max:raw[2]};
+    }
+    preview();
+  }
+  for(const input of inputs)input.oninput=read;
+  enabled.onchange=refresh;
+  picker.onchange=()=>{
+    if(!gear){picker.value=u;inputs.find(x=>!x.validity.valid)?.reportValidity();return;}
+    u=picker.value;refresh();
+  };
+  refresh();
+  return ()=>enabled.checked?gear:null;
+}
 function coachFields(e) {
   const g=gymProfile(),gear=gearFor(e);
   return `<label>Exercise note · this device<input maxlength="240" name="note" value="${esc(prefs.notes[e.id]||'')}" placeholder="Seat 4, medium grip…"></label>
@@ -155,22 +256,28 @@ function coachFields(e) {
     <p class="hint">Start workout to alternate sets. Choosing a new partner replaces previous pairings for both lifts.</p>
     ${goalFields('goal',true)}
     ${g?`<label>Machine and seat · ${esc(g.name)}<input name="seat" maxlength="120" value="${esc(g.seats?.[e.id]||"")}"></label><label>Equipment type<select name="kit-type">${equipment.map(t=>`<option ${(g.types?.[e.name]||equipmentType(e.name))===t?"selected":""}>${t}</option>`).join("")}</select></label><label class="checkbox"><input type="checkbox" name="gear" ${gear?'checked':''}> Match equipment at ${esc(g.name)}</label>
-      <div class="fields"><label>Min kg${number('gmin',gear?.min??0,0,2000,.01)}</label><label>Step kg${number('gstep',gear?.step??e.step,.01,2000,.01)}</label><label>Max kg${number('gmax',gear?.max??200,0,2000,.01)}</label></div>`:'<p class="hint">Add a gym under Settings → Coaching to limit targets to its available weights.</p>'}`;
+      ${gearFields(e)}`:'<p class="hint">Add a gym under Settings → Coaching to limit targets to its available weights.</p>'}`;
 }
 function setGoal(id,value) {
   if(value) (state.goals??={})[id]=+value;
   else if(state.goals) delete state.goals[id];
 }
-function saveCoachFields(e,data) {
+function saveCoachFields(e,data,readGear) {
   const g=gymProfile();
+  const gear=readGear();
+  if(g&&data.has('gear')&&!gear){$('#error').textContent='Check minimum, step and maximum. Enter at least 0.02 lb for nonzero pound loads.';return false;}
+  const before=structuredClone({gym:g,notes:prefs.notes});
   if(g && data.has('gear')) {
-    const min=+data.get('gmin'),max=+data.get('gmax'),step=+data.get('gstep');
-    if(max<min || max===0) { $('#error').textContent='Check minimum and maximum kg.';return false; }
-    g.gear[e.id]={min,max,step};
+    g.gear[e.id]=gear;
   } else if(g) delete g.gear[e.id];
   if(g){(g.seats??={})[e.id]=data.get('seat');(g.types??={})[e.name]=data.get('kit-type');}
   prefs.notes[e.id]=data.get('note').trim();
-  storePrefs();
+  if(!storePrefs()){
+    if(g)prefs.profiles[prefs.profiles.indexOf(g)]=before.gym;
+    prefs.notes=before.notes;
+    $('#error').textContent='Settings could not be saved. Check device storage.';
+    return false;
+  }
   setGoal(e.id,goalFieldKg(e.id,data.get('goal'),data.get('goalUnit')));
   if(data.get('pair') || partnerIndex(e)>=0) pairExercises(e,data.get('pair'));
   return true;
