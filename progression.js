@@ -70,7 +70,7 @@ function standardTarget(e,previous,w=week()){
   };
   if(previous&&!r)return base;
   if(r?.loadMode&&rule.mode!=='assisted')return {kg:0,reps:e.low,manual:true,why:'Previous weight was assistance · choose a new load or enable assistance'};
-  const review=prefs.rules?.[detailId(e,w)],lighter=review==='light'||w===week()&&prefs.returnMode?.[clockId()];
+  const review=prefs.rules?.[detailId(e,w)],lighter=review==='light'||returnWorkout(e,w);
   if(rule.mode==='assisted'){
     if(!r)return base?{...base,assisted:true,why:'Initial assistance'}:null;
     const kg=Math.max(...r.weights),n=Math.min(...r.reps);

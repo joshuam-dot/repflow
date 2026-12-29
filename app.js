@@ -97,20 +97,64 @@ function schedule() {
     return rest ? `<div class="rest">${inner}</div>` : btn('day:'+d, inner, (active?'active ':'') + (done?'done':''), days[i] + ' • ' + text);
   }).join('')}</div>${prefs.dates[split()]?btn('program','Template days · see actual dates '+icon('arrow-right',14),'textbutton schedule-link'):''}</section>`;
 }
+function forecastLift(e,w){
+  const {current,previous}=records(state,e.id,w);
+  const last=profileResult(e,previous,w),draft=draftSets(state,e,w);
+  const target=targetFor(e,last,w),scheduled=e.from===w&&!current&&!draft.length;
+  const status=current?'Logged':draft.length?draft.length+' of '+e.sets+' sets saved':scheduled?'New accessory':'';
+  const label=current?summary(current):target?.manual?'Review load':target?targetText(e,target):draft.length?'Continue saved sets':'Choose starting weight';
+  return {current,last,draft,target,scheduled,status,label};
+}
+function previewNextWeek(){
+  const w=week()+1;
+  const tabs=plans[split()].map((_,d)=>btn('preview-day:'+d,'<small>Day '+(d+1)+'</small>'+esc(nameOfDay(d)),'toolbtn'));
+  modal('Week '+w+' preview',`
+    <p class="hint">${split()}-day program · Targets update as you log. Previewing a day keeps your current workout open.</p>
+    <div class="preview-days" role="group" aria-label="Training day">${tabs.join('')}</div>
+    <div id="preview-lifts"></div>
+    ${btn('close','Done','secondary wide')}`);
+  const buttons=[...dialog.querySelectorAll('.preview-days button')];
+  function select(d){
+    const id=split()+'-'+d+'@'+w,list=session(d,w),timed=timedToday(d,w);
+    buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===d)));
+    const lifts=queueIndices(list,id).map(i=>{
+      const e=list[i],{current,last,draft,target,status,label}=forecastLift(e,w);
+      const tags=[status,e.from?(e.until===e.from+1?'One time':e.from===w?'Weekly':'Weekly accessory'):state.swaps?.[e.slot+'@'+w]!=null?'One-time swap':'',
+        !current&&loadRule(e,w).mode==='gradual'?'Gradual':'',!current&&prefs.later?.[id]?.includes(e.id)?'Later':''].filter(Boolean);
+      const why=current?'Logged results. Targets reflect current settings.':target?.why||(draft.length?'Finish this lift to set the next target.':'Choose a load when you log this lift.');
+      return `<details class="preview-lift"><summary><b>${esc(e.name)}</b>
+        ${tags.length?'<small>'+esc(tags.join(' · '))+'</small>':''}
+        <strong>${esc(label)}</strong></summary>
+        <p class="hint">${esc(why)}</p>
+        <div class="set-grid">${setComparison(e,last,target,current,draft,w,d)}</div></details>`;
+    });
+    const timedRows=timed.map(x=>{
+      const logs=x.log.filter(r=>r.w===w);
+      const load=kg=>kg?' · '+weightText(kg):'';
+      const results=logs.map(r=>r.seconds+'s'+load(r.kg));
+      return '<div class="preview-lift"><b>'+esc(x.name)+'</b><strong>'+x.sets+' × '+x.seconds+'s'+load(x.kg)+'</strong>'+
+        (results.length?'<small>Logged · '+results.join(' / ')+'</small>':'')+'</div>';
+    });
+    $('#preview-lifts').innerHTML='<h3 aria-live="polite">'+esc(nameOfDay(d))+' · Day '+(d+1)+'</h3>'+
+      (lifts.length?'<p class="hint">Tap a lift for its sets and last result.</p>'+lifts.join(''):'<p>No lifts planned.</p>')+
+      (timedRows.length?'<h3 class="spaced">Timed exercises</h3>'+timedRows.join(''):'');
+  }
+  buttons.forEach((b,d)=>b.onclick=()=>select(d));
+  select(day());
+}
 function forecast() {
   const w=week()+1;
   let upcoming=false;
   const items = session(day(),w).map(e => {
-    const {current,previous}=records(state,e.id,w);
-    const target=targetFor(e,previous,w);
-    const scheduled=e.from===w&&!current&&!draftSets(state,e,w).length;
+    const {current,draft,target,scheduled,status,label}=forecastLift(e,w);
     if(scheduled&&(!e.until||e.until>w+1))upcoming=true;
-    if(!target&&!scheduled)return '';
-    const note=[scheduled?'New accessory':'',target?.manual?'Check equipment':''].filter(Boolean).join(' · ');
-    return `<div class="target"><span>${esc(e.name)}</span><strong>${target?targetText(e,target):'Choose starting weight'}${note?'<small>'+note+'</small>':''}</strong></div>`;
+    if(!target&&!scheduled&&!current&&!draft.length)return '';
+    const note=[status,!current&&target?.manual?'Preview for details':''].filter(Boolean).join(' · ');
+    return `<div class="target"><span>${esc(e.name)}</span><strong>${esc(label)}${note?'<small>'+note+'</small>':''}</strong></div>`;
   }).join('');
   return `<section class="panel forecast ${items?'':'empty'}">
     <div class="row"><h2>${icon('trending-up',21)}Next week</h2>${btn('rules',icon('info',17),'icon','How targets work')}</div>
+    ${btn('week-preview','Preview all days','secondary wide')}
     ${items ? items + (upcoming?btn('upcoming-accessories','Review upcoming accessories','secondary wide'):'') + btn('next', 'View week '+(week()+1)+icon('arrow-right',16),'textbutton') :
     `<p>Log your lifts to see next week’s recommended weights here.</p>
     <svg class="curve" viewBox="0 0 340 78" preserveAspectRatio="none" aria-hidden="true">
@@ -601,6 +645,7 @@ document.addEventListener('click',event=>{
     case 'compare-sets':case 'compare-saved':return compareSets(i,action==='compare-saved');
     case 'hub':return toolsHub();
     case 'find-lift':return toolsHub(true);
+    case 'week-preview':return previewNextWeek();
     case 'progression-list':return progressionList();
     case 'busy':return busyEquipment();
     case 'measured-history':return measuredHistory();

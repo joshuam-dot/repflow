@@ -6,11 +6,12 @@ function toolSections(){
   return [
     ['Quick access',toolRows],
     ['Today',[['today-panel','calendar-days','Daily briefing'],['health-import','activity','Samsung Health'],['workout-menu','dumbbell','Workout setup'],['home-layout','layers','Home layout'],['patterns','clock-3','Recovery patterns'],['performance','trending-up','Performance'],['stockroom','book-open','Food & stock'],['migration','history','Phone transfer']]],
-    ['Training',[['compare-sets','trending-up','Compare sets'],['training-prefs','timer','Gym controls'],['routines','layers','Custom programs'],['future','calendar-days','Calendar & breaks'],['load-tool','weight','Adjustable weights'],['busy','repeat-2','Equipment in use'],['library','book-open','Exercise library']]],
+    ['Training',[['week-preview','calendar-days','Next week preview'],['compare-sets','trending-up','Compare sets'],['training-prefs','timer','Gym controls'],['routines','layers','Custom programs'],['future','calendar-days','Calendar & breaks'],['load-tool','weight','Adjustable weights'],['busy','repeat-2','Equipment in use'],['library','book-open','Exercise library']]],
     ['Activity & food',[['cardio','activity','Cardio & steps'],['intervals','timer','Intervals'],['recovery-day','clock-3','Recovery day'],['food-tools','book-open','Meal planning']]],
     ['Your progress',[['growth','target','Muscle dashboard'],['journey','trophy','My journey'],['history-search','history','Search & notebook'],['check-data','circle-check','Data checks']]]];
 }
 const toolAliases={
+  'week-preview':'forecast next weeks plan weights lifts sets reps training targets upcoming days',
   'app-status':'update check offline files download app status version repair',
   'dry-run':'recovery test check verify encrypted file backup',
   'verify-json':'test check backup workout file',

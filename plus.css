@@ -186,6 +186,16 @@ dialog .timed-row{background:var(--bg)}
 @media(max-width:370px){.pending-inputs small:not(:nth-last-child(2)){flex:0 0 100%}}
 .lift .set-grid{container-type:inline-size}
 .set-comparison{table-layout:fixed;line-height:1.45}
+.preview-days{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0 20px}
+.preview-days button{min-width:0;min-height:54px;flex-direction:column;padding:5px;gap:3px;font-size:13px}
+.preview-days small{font-size:11px;font-weight:500}
+#dialog .preview-days button[aria-pressed=true]{background:var(--orange);color:var(--bg);border-color:var(--orange)}
+#dialog .preview-lift{border-top:1px solid var(--border);margin:0;overflow-wrap:anywhere}
+#dialog .preview-lift summary,#dialog div.preview-lift{padding:14px 2px;line-height:1.45;color:var(--white);font-size:15px}
+.preview-lift strong,.preview-lift small{display:block;margin-top:4px;font-size:14px;color:var(--orange);font-weight:600}
+.preview-lift small{color:var(--muted);font-size:12px;font-weight:500}
+.preview-lift .set-grid{container-type:inline-size;margin-bottom:12px}
+.forecast [data-action=week-preview]{margin:4px 0 14px}
 .set-comparison caption{color:var(--muted);text-align:left;padding:6px 3px 10px;font-size:13px}
 .set-comparison th:first-child{width:38px}
 .set-comparison td>span{display:none}

@@ -34,6 +34,11 @@ function gearWeight(gear,kg) {
   const {min,max,step}=gear;
   return round(min+Math.max(0,Math.floor((Math.min(kg,max)-min+.000001)/step))*step);
 }
+// A forecast can be for a different training day than the open workout.
+function returnWorkout(e,w){
+  const [s,d]=String(e.id).split('-');
+  return !!prefs.returnMode?.[s+'-'+d+'@'+w];
+}
 function basicTarget(ex,r,w=week()) {
   const original=r;
   if(r?.methods)r=workingResult(r)||workingResult(records(state,ex.id,r.week).previous);
@@ -58,7 +63,7 @@ function basicTarget(ex,r,w=week()) {
   }
   if(r.reps.length<e.sets && valid && (t.kg>kg||t.reps>reps))Object.assign(t,{kg,reps:Math.min(reps,e.high),why:'Incomplete working sets • repeat load'});
   if(t.kg>kg && learned && !gear && (!state.steps[e.id]||prefs.learnLift?.[e.id]))t.why='Learned step • +'+learned+' kg';
-  if(w===week() && prefs.returnMode?.[clockId()] && kg>0 && !draftSets(state,ex,week()).length) {
+  if(returnWorkout(ex,w) && kg>0 && !draftSets(state,ex,w).length) {
     const load=round(Math.floor((kg*.9+.000001)/e.step)*e.step);
     if(load>0) Object.assign(t,{kg:Math.min(load,t.kg),reps:e.low,why:'Return mode • lighter starting load'});
     else Object.assign(t,{manual:true,why:'Return mode • check available load'});

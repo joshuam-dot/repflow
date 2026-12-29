@@ -1,10 +1,10 @@
 'use strict';
 
 // Queue positions are presentation only. Exercises keep their original workout IDs.
-function queueIndices(list=session()) {
-  const ids=prefs.queue?.[clockId()]||[];
+function queueIndices(list=session(),id=clockId()) {
+  const ids=prefs.queue?.[id]||[];
   const rank=i=>{const n=ids.indexOf(list[i].id);return n<0?ids.length+i:n;};
-  const busy=i=>Number(prefs.later?.[clockId()]?.includes(list[i].id)||false);
+  const busy=i=>Number(prefs.later?.[id]?.includes(list[i].id)||false);
   return list.map((_,i)=>i).sort((a,b)=>busy(a)-busy(b)||rank(a)-rank(b));
 }
 function queueEditor() {

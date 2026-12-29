@@ -19,8 +19,8 @@ function cleanTimedExercises(items){
     })};
   });
 }
-function timedToday(){
-  return (state.timedExercises||[]).filter(x=>x.split===split()&&x.day===day()&&x.from<=week()&&(!x.until||week()<x.until));
+function timedToday(d=day(),w=week()){
+  return (state.timedExercises||[]).filter(x=>x.split===split()&&x.day===d&&x.from<=w&&(!x.until||w<x.until));
 }
 function timedClock(slot,n){
   try{

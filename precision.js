@@ -5,7 +5,7 @@ function targetFor(e,previous,w=week()){
   let t=standardTarget(e,last,w);
   const allowed=Array.isArray(config.loads)?config.loads.filter(n=>typeof n==='number'&&n>=0&&n<=2000&&n<=(config.max??2000)):[];
   if(!override&&!config.mode&&!allowed.length&&config.max==null)return t;
-  const eligible=rule.mode==='regular'&&!prefs.rules?.[detailId(e,w)]&&!(w===week()&&prefs.returnMode?.[clockId()])&&!prefs.returnPlan?.[split()]?.loads?.[e.id]?.[w-prefs.returnPlan[split()].w];
+  const eligible=rule.mode==='regular'&&!prefs.rules?.[detailId(e,w)]&&!returnWorkout(e,w)&&!prefs.returnPlan?.[split()]?.loads?.[e.id]?.[w-prefs.returnPlan[split()].w];
   function fit(p,old){
     const cap=Math.min(config.max??2000,gear?.max??2000,2000);
     let kg=round(Math.min(cap,p.kg)),reps=p.reps;
@@ -92,12 +92,12 @@ function preciseLift(i){
       storePrefs();dialog.close();render();toast('Load options saved');
   });
 }
-function setComparison(e,last,t,current,draft){
-  const key=detailId(e),perHand=[1,2].includes(prefs.pairEntry?.[e.id]);
+function setComparison(e,last,t,current,draft,w=week(),d=day()){
+  const key=detailId(e,w),perHand=[1,2].includes(prefs.pairEntry?.[e.id]);
   const saved=current||(draft.length?{
     weights:draft.map(s=>s[0]),reps:draft.map(s=>s[1]),
     methods:state.pendingMethods?.[key],restBefore:state.draftRest?.[key],
-    perHand,loadMode:loadRule(e,week()).mode==='assisted'?'assisted':undefined
+    perHand,loadMode:loadRule(e,w).mode==='assisted'?'assisted':undefined
   }:null);
   const sub=text=>'<small>'+esc(text)+'</small>';
   const show=(r,j)=>{
@@ -122,14 +122,14 @@ function setComparison(e,last,t,current,draft){
     const delta=current.reps[j]-last.reps[j];
     return delta?sub((delta>0?'+':'')+delta+' rep'+(Math.abs(delta)===1?'':'s')+' vs last'):'';
   };
-  const result=current?'Logged':'Today';
+  const result=current?'Logged':w===week()&&d===day()?'Today':'Saved';
   const cell=(label,value)=>'<td><span aria-hidden="true">'+label+'</span><div>'+value+'</div></td>';
   const when=(w,d)=>'W'+w+' D'+(d+1);
-  const context=(last?'Last '+when(last.week,last.day)+' · ':'')+'Workout '+when(week(),day());
+  const context=(last?'Last '+when(last.week,last.day)+' · ':'')+'Workout '+when(w,d);
   return '<table class="set-comparison"><caption>'+context+'</caption>'+
     '<thead><tr><th scope="col">Set</th><th scope="col">Last</th><th scope="col">Target</th><th scope="col">'+result+'</th></tr></thead><tbody>'+
     Array.from({length:e.sets},(_,j)=>{
-      const next=!current&&j===draft.length;
+      const next=!current&&j===draft.length&&(w===week()||draft.length>0);
       return '<tr'+(next?' class="next-row"':'')+'><th scope="row">'+(j+1)+'</th>'+
         cell('Last',show(last,j))+cell('Target',target(j))+
         cell(result,next?'<b>Up next</b>':show(saved,j)+change(j))+'</tr>';
