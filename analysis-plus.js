@@ -95,6 +95,7 @@ function trainingReview(){
 const suggestions=['Cable fly','Lateral raise','Rope pushdown','Cable row','Hammer curl','Leg extension','Seated leg curl','Standing calf raise','Cable crunch'];
 function accessoryLab(){
   const list=rankLifts().filter(x=>x.e.from&&x.e.until!==x.e.from+1),gaps=deficitList();
+  const upcoming=upcomingAdditions().length;
   const mins=finishTime()?Math.max(0,(finishTime()-Date.now())/60000):prefs.limits[clockId()]||30;
   const spare=minutePlan(mins).left;
   const candidates=muscles.map((name,i)=>{
@@ -102,6 +103,7 @@ function accessoryLab(){
     return {name,i,sets,gap,cost:Math.ceil(1+sets*1.75)};
   }).filter(x=>session().some(y=>!y.from&&y.muscle===x.i)||x.gap).sort((a,b)=>Number(!!b.gap)-Number(!!a.gap));
   modal('Accessory planner',`<p>${Math.floor(Math.max(0,spare))} min after planned lifts · ${Math.floor(mins)} min budget. Estimates use 45 seconds per set and a minute of rest.</p>
+      ${btn('upcoming-accessories','Upcoming accessories'+(upcoming?' · '+upcoming:''),'secondary wide')}
       ${btn('accessory-groups','Reusable accessory groups','secondary wide')}
       ${btn('past-accessories','Bring back a past accessory','secondary wide')}
     ${candidates.map((x,i)=>'<div class="plan-item"><b>'+suggestions[x.i]+'</b><p>'+x.name+' · '+(x.gap?x.gap.goal-x.gap.sets+' sets below goal':'Optional')+' · '+x.sets+' sets · '+x.cost+' min · '+(x.cost<=spare?'fits today':'plan for later')+'</p>'+btn('suggest:'+i,'Review addition','secondary wide')+'</div>').join('')}

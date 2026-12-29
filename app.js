@@ -99,17 +99,19 @@ function schedule() {
 }
 function forecast() {
   const w=week()+1;
+  let upcoming=false;
   const items = session(day(),w).map(e => {
     const {current,previous}=records(state,e.id,w);
     const target=targetFor(e,previous,w);
     const scheduled=e.from===w&&!current&&!draftSets(state,e,w).length;
+    if(scheduled&&(!e.until||e.until>w+1))upcoming=true;
     if(!target&&!scheduled)return '';
     const note=[scheduled?'New accessory':'',target?.manual?'Check equipment':''].filter(Boolean).join(' · ');
     return `<div class="target"><span>${esc(e.name)}</span><strong>${target?targetText(e,target):'Choose starting weight'}${note?'<small>'+note+'</small>':''}</strong></div>`;
   }).join('');
   return `<section class="panel forecast ${items?'':'empty'}">
     <div class="row"><h2>${icon('trending-up',21)}Next week</h2>${btn('rules',icon('info',17),'icon','How targets work')}</div>
-    ${items ? items + btn('next', 'View week '+(week()+1)+icon('arrow-right',16),'textbutton') :
+    ${items ? items + (upcoming?btn('upcoming-accessories','Review upcoming accessories','secondary wide'):'') + btn('next', 'View week '+(week()+1)+icon('arrow-right',16),'textbutton') :
     `<p>Log your lifts to see next week’s recommended weights here.</p>
     <svg class="curve" viewBox="0 0 340 78" preserveAspectRatio="none" aria-hidden="true">
     <defs><linearGradient id="orange" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ff6629" stop-opacity=".25"/><stop offset="1" stop-color="#ff6629" stop-opacity="0"/></linearGradient></defs>
@@ -571,6 +573,7 @@ document.addEventListener('click',event=>{
     case 'revise':return reviseLift(e);
     case 'distribute':return distribute(e);
     case 'accessory-groups':return accessoryGroups();
+    case 'upcoming-accessories':return upcomingAccessories();
     case 'past-accessories':return pastAccessories();
     case 'carry':return carryOver();
     case 'pauses':return managePauses();

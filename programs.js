@@ -293,6 +293,105 @@ function pastSetSummary(e,r){
   });
   return runs.map(({label,count})=>(count>1?count+' sets of ':'')+label).join(' · ');
 }
+function upcomingAdditions(){
+  return state.accessories.filter(e=>e.slot.startsWith(split()+'-')&&e.from>=week()&&(!e.until||e.until>e.from+1))
+    .sort((a,b)=>a.from-b.from||a.slot.localeCompare(b.slot));
+}
+function additionLock(e,unsent){
+  const id=e.id;
+  if(state.history.some(r=>r.id===id))return 'Already logged';
+  if(Object.keys(state.drafts||{}).some(k=>k.startsWith(id+'@')))return 'Saved sets in progress';
+  if(unsent.some(k=>k.includes('-'+id+'@')))return 'Unsubmitted workout entry';
+  if(state.links?.[id])return 'Shared progression';
+  if(state.seeds?.[id])return 'Copied target';
+  if(prefs.overrides?.[detailId(e,e.from)])return 'Week override';
+  if(loadRule(e,e.from).mode==='percent')return 'Percentage target';
+  return '';
+}
+function additionDrafts(){
+  return Object.entries(localList(entryKey,{})).filter(([key,x])=>/^(log|set)-/.test(key)&&Date.now()-x?.time<7*86400000).map(([key])=>key);
+}
+function additionTarget(e,showConversion=false){
+  const {current,previous}=records(state,e.id,e.from);
+  if(current)return 'Logged · '+summary(current);
+  const t=targetFor(e,previous,e.from);
+  if(!t)return 'Choose a starting weight at the gym';
+  const adjusted=showConversion&&e.startKg!=null&&t.kg!==e.startKg;
+  const conversion=showConversion&&e.startKg!=null&&(prefs.pounds||adjusted)?'Entered · '+e.startKg+' kg. ':'';
+  return conversion+(t.manual?'Review equipment · ':adjusted?'Adjusted target · ':'Target · ')+targetText(e,t);
+}
+function upcomingAccessories(query=''){
+  const additions=upcomingAdditions(),unsent=additionDrafts(),sessions=new Map();
+  const rows=additions.map(item=>{
+    const d=+item.slot[2],w=item.from,key=d+'@'+w;
+    if(!sessions.has(key))sessions.set(key,session(d,w));
+    const lifts=sessions.get(key),e=lifts.find(x=>x.id===item.id);
+    const parent=lifts.find(x=>x.slot===item.slot&&!x.from);
+    const attachment=parent?.name??plans[split()][d][+item.slot[4]].name+' (paused)';
+    const lock=e?additionLock(e,unsent):'Paused at start';
+    const heading='Week '+w+' · '+nameOfDay(d)+' · '+attachment;
+    return {item,e,lock,heading};
+  });
+  modal('Upcoming accessories',`<p>${split()}-day plan · Weekly additions starting in week ${week()} or later. Edit a starting weight before the first set.</p>
+    ${rows.length>4?'<input id="new-lifts-filter" type="search" maxlength="60" placeholder="Filter by lift, day or week" aria-label="Filter by lift, day or week"><p id="new-lifts-empty" hidden>No matching exercises.</p>':''}
+    ${rows.map(({item,e,lock,heading},i)=>`<div class="plan-item">
+      <small>${esc(heading)}</small>
+      <h3>${esc(item.name)}</h3>
+      ${e?'<p>'+esc(additionTarget(e))+'</p>':''}
+      ${lock?'<p class="hint">'+lock+' · read only</p>':btn('edit-start:'+i,item.startKg==null?'Set starting weight':'Edit starting weight','secondary wide')}
+    </div>`).join('')||'<p>No new weekly accessories scheduled. Choose this week or next week when you add one.</p>'}
+    ${btn('add','Add accessory','secondary wide')}${btn('accessory-lab','Back to accessories','textbutton wide')}`);
+  const filter=$('#new-lifts-filter'),cards=dialog.querySelectorAll('.plan-item');
+  if(filter){
+    filter.value=query;
+    filter.oninput=()=>{
+      const terms=toolWords(filter.value);
+      let count=0;
+      rows.forEach(({item,heading},i)=>{
+        const text=toolWords(item.name+' '+heading).join(' ');
+        cards[i].hidden=!terms.every(t=>text.includes(t));
+        if(!cards[i].hidden)count++;
+      });
+      $('#new-lifts-empty').hidden=count>0;
+    };
+    filter.oninput();
+  }
+  rows.forEach((row,i)=>{
+    if(!row.lock)cards[i].querySelector('button').onclick=()=>editAddition(row,filter?.value);
+  });
+}
+function editAddition({item,e,heading},query){
+  const w=e.from,d=+e.slot[2],assisted=loadRule(e,w).mode==='assisted';
+  const basis=assisted?'Enter assistance. Zero means no assistance.':[1,2].includes(prefs.pairEntry?.[e.id])?'Enter the weight per hand.':'Zero means bodyweight.';
+  modal('Starting weight',`<h3>${esc(e.name)}</h3>
+    <p>${esc(heading)}<br>${countText(e)}</p>
+    ${loadUnitPicker()}${planStart('startKg','Choose at the gym')}
+    <p class="hint">${basis} Leave blank to choose at the gym.</p>
+    <p class="tip" id="start-preview" aria-live="polite"></p>
+    <p class="hint">This changes the first target only. No sets will be logged.</p>
+    ${submit('Save starting weight')}${btn('back-upcoming','Back to upcoming accessories','textbutton wide')}`,data=>{
+      const error=msg=>$('#error').textContent=msg;
+      if($('#rf-conflict')||!currentStorage([key,coachKey]))return error('Reopen the latest workout before making changes.');
+      if(item.from!==w||!upcomingAdditions().includes(item)||!session(d,w).some(x=>x.id===item.id)||additionLock(e,additionDrafts()))
+        return error('This accessory has changed. Review upcoming accessories again.');
+      const value=data.get('startKg'),kg=value===''?undefined:loadInKg(value,data.get('loadUnit'));
+      if(kg===item.startKg)return upcomingAccessories(query);
+      const before=structuredClone(state);
+      if(kg==null)delete item.startKg;else item.startKg=kg;
+      save(kg==null?'Starting weight cleared':'Starting weight updated',before);
+    });
+  const form=dialog.querySelector('form'),fields=form.elements;
+  form.querySelector('[data-action=back-upcoming]').onclick=()=>upcomingAccessories(query);
+  fields.startKg.value=item.startKg??'';
+  bindPlanUnits();
+  function preview(){
+    const raw=fields.startKg.value,u=fields.loadUnit.value;
+    const startKg=raw===''?undefined:loadInKg(raw,u);
+    $('#start-preview').textContent=fields.startKg.validity.valid?
+      additionTarget({...e,startKg},true):'Check the starting weight.';
+  }
+  form.addEventListener('input',preview);preview();
+}
 function pastAccessories(){
   const past=state.accessories.filter(e=>e.id.startsWith(split()+'-')&&e.until!=null&&e.until<=week()+1&&e.from<=week()).sort((a,b)=>b.until-a.until||a.name.localeCompare(b.name));
   modal('Past accessories',`<p>${split()}-day program · Restart a retired or one-time exercise as a weekly accessory. Your previous logs and weeks off stay intact.</p>

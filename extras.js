@@ -16,6 +16,7 @@ const toolAliases={
   'verify-json':'test check backup workout file',
   'compare-days':'recovery compare lifting training days sleep energy steps soreness',
   'past-accessories':'retired accessory return bring back restore once recurring',
+  'upcoming-accessories':'new upcoming accessory starting weight load scheduled future next week recurring',
   'compare-sets':'compare same weight sets reps history previous matches',
   'gym-desk':'measure rest tracking finish time partner swipe notifications',
   'measured-history':'recorded rest times between sets',
