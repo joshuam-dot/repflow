@@ -119,23 +119,88 @@ function editAccessoryGroup(index){
     save('Accessory group saved',before);
   });
 }
+// Form units never change the workout display preference. Existing drafts are kg.
+const loadUnitPicker=(label='Entry unit')=>`<label>${label}<select name="loadUnit"><option value="kg">kg</option><option value="lb">lb</option></select></label>`;
+const planStep=(value,suffix='')=>`<label>Step (<span data-plan-unit>kg</span>)${number('step'+suffix,value,.01,50,.01,'data-plan-weight="step"')}</label>`;
+const planStepFields=step=>`<div class="fields">${loadUnitPicker('Step unit')}${planStep(step)}</div><p class="hint" data-step-conversion hidden></p>`;
+const planStart=(name,placeholder)=>`<label>Start (<span data-plan-unit>kg</span>) · optional<input type="number" name="${name}" data-plan-weight="start" min="0" max="2000" step="0.01" inputmode="decimal" placeholder="${placeholder}"></label>`;
+function planWeights(data,suffix=''){
+  const u=data.get('loadUnit'),step=loadInKg(data.get('step'+suffix),u);
+  const value=data.get(suffix===''?'startKg':'kg'+suffix);
+  return {step,...(value==null||value===''?{}:{startKg:loadInKg(value,u)})};
+}
+function planWeightHint({step,startKg},u,high){
+  const conversion=u==='lb'?'In kg · step '+step+(startKg==null?'':' · start '+startKg)+'. ':'';
+  if(!high||startKg==null||!step)return conversion;
+  if(startKg>0&&step>startKg*.1+.00001){
+    const limit=Math.floor(startKg*10+.00001)/100;
+    return conversion+'Step exceeds 10% of the starting load after rounding. Target will hold.'+(limit?' Use a step up to '+loadInUnit(limit,u)+' '+u+' if available.':'');
+  }
+  const next=round(startKg+step);
+  if(next>2000)return conversion+'Next increase exceeds the log limit. Target will hold.';
+  return conversion+'After all sets reach '+high+' reps · '+loadInUnit(next,u)+' '+u+' if available.';
+}
+function bindPlanUnits(){
+  const form=dialog.querySelector('form'),picker=form.elements.loadUnit;
+  const inputs=[...form.querySelectorAll('[data-plan-weight]')];
+  const previous=new Map(),note=form.querySelector('[data-step-conversion]');
+  let current;
+  function check(input){
+    const tiny=input.dataset.planWeight==='start'&&current==='lb'&&+input.value>0&&+input.value<.02;
+    input.setCustomValidity(tiny?'Enter at least 0.02 lb, or 0 for bodyweight.':'');
+    if(note){
+      note.hidden=current!=='lb'||!input.validity.valid;
+      note.textContent=note.hidden?'':'Weight step rounds to '+loadInKg(input.value,current)+' kg.';
+    }
+  }
+  function refresh(){
+    current=picker.value||'kg';
+    picker.value=current;
+    form.querySelectorAll('[data-plan-unit]').forEach(el=>el.textContent=current);
+    for(const input of inputs){
+      const step=input.dataset.planWeight==='step';
+      input.min=step?loadInUnit(.01,current):0;
+      input.max=loadInUnit(step?50:2000,current);
+      check(input);
+    }
+  }
+  // Convert before draft capture. Keep typed decimals when toggling back.
+  picker.oninput=()=>{
+    if(picker.value===current)return;
+    const invalid=inputs.find(x=>!x.disabled&&(x.value!==''||x.validity.badInput)&&!x.validity.valid);
+    if(invalid){picker.value=current;invalid.reportValidity();return;}
+    for(const input of inputs){
+      const raw=input.value;
+      // Never round an invalid value in a skipped row into a valid prescription.
+      if(!input.validity.valid&&raw!=='')input.value='';
+      else input.value=previous.get(input)??(raw===''?'':current==='kg'?loadInUnit(raw,'lb'):loadInKg(raw,'lb'));
+      previous.set(input,raw);
+    }
+    refresh();
+  };
+  for(const input of inputs)input.oninput=()=>{previous.delete(input);check(input);};
+  form.addEventListener('reset',()=>queueMicrotask(()=>{previous.clear();refresh();}));
+  refresh();
+}
 function previewAccessoryGroup(group){
   modal('Review group',`<h3>${esc(group.name)} · ${split()}-day plan</h3>
     <div class="fields"><label>Training day<select name="dest">${plans[split()].map((_,d)=>`<option value="${d}" ${d===day()?'selected':''}>${nameOfDay(d)}</option>`).join('')}</select></label>
     <label>Repeat from<select name="from">${[week(),week()+1].map(w=>`<option value="${w}">Week ${w}</option>`).join('')}</select></label></div>
-    <p>Weekly until retired. Set an optional starting weight per exercise or enter it at the gym. Each starts with handbook progression and an empty history.</p>
-    ${group.items.map((e,i)=>`<div class="plan-item"><b>${esc(e.name)}</b><p>${e.sets} × ${range(e)} · ${e.step} kg step</p>
+    <p>Weekly until retired. Each starts with handbook progression and an empty history. Changes here leave the saved group intact.</p>
+    ${loadUnitPicker()}
+    ${group.items.map((e,i)=>`<div class="plan-item"><b>${esc(e.name)}</b><p>${e.sets} × ${range(e)}</p>
       <p data-conflict="${i}"></p><label>Attach to<select name="slot${i}"></select></label>
-      <label>Starting kg · optional<input type="number" name="kg${i}" min="0" max="2000" step="0.01" inputmode="decimal" placeholder="Log later"></label></div>`).join('')}
+      <div class="fields">${planStep(e.step,i)}${planStart('kg'+i,'Log later')}</div>
+      <p class="hint" data-plan-hint="${i}"></p></div>`).join('')}
     <p class="tip" id="group-total"></p>${submit('Add weekly accessories')}`,f=>{
     const w=+f.get('from'),d=+f.get('dest'),prefix=split()+'-'+d+'-';
     const parents=session(d,w).filter(e=>!e.from),items=[];
     for(const [i,e] of group.items.entries()){
-      const slot=f.get('slot'+i),kg=f.get('kg'+i);
+      const slot=f.get('slot'+i);
       if(!slot)continue;
       if(!parents.some(x=>x.slot===slot)||groupOverlap(e,prefix,w))return $('#error').textContent='Schedule changed. Reopen the group to review it.';
       const id=newAccessoryId(slot,items);
-      items.push({...e,id,slot,from:w,...(kg!==''&&kg!=null?{startKg:+kg}:{})});
+      items.push({...e,id,slot,from:w,...planWeights(f,i)});
     }
     if(!items.length)return $('#error').textContent='Choose a new accessory.';
     const before=structuredClone(state);
@@ -143,15 +208,25 @@ function previewAccessoryGroup(group){
     save(items.length+' added · '+nameOfDay(d)+' from W'+w,before);
   });
   const form=dialog.querySelector('form'),fields=form.elements;
+  bindPlanUnits();
+  function previews(){
+    const data=new FormData(form);
+    group.items.forEach((e,i)=>{
+      const step=fields['step'+i],start=fields['kg'+i];
+      form.querySelector('[data-plan-hint="'+i+'"]').textContent=step.disabled||!step.validity.valid||!start.validity.valid?'':planWeightHint(planWeights(data,i),fields.loadUnit.value,e.high);
+    });
+  }
+  form.addEventListener('input',previews);
   function totals(){
     let count=0,sets=0;
     group.items.forEach((e,i)=>{
       const slot=fields['slot'+i],enabled=!slot.disabled&&slot.value!=='';
-      fields['kg'+i].disabled=!enabled;
+      fields['step'+i].disabled=fields['kg'+i].disabled=!enabled;
       if(enabled){count++;sets+=e.sets;}
     });
     $('#group-total').textContent=count+' exercises · '+sets+' weekly sets · '+nameOfDay(+fields.dest.value)+' from W'+fields.from.value;
     form.querySelector('[type=submit]').disabled=!count;
+    previews();
   }
   function refresh(){
     const d=+fields.dest.value,w=+fields.from.value,parents=session(d,w).filter(e=>!e.from);
@@ -176,18 +251,19 @@ function reviseLift(e){
   const base=session(+e.id[2],w).find(x=>x.id===e.id)||e;
   modal('Schedule & prescription',`<h3>${esc(e.name)}</h3><p>Effective week ${w}. Earlier results and saved sets keep their original prescription.</p>
     <div class="fields"><label>Sets${number('sets',base.sets,1,10)}</label><label>Min reps${number('low',base.low,1,999)}</label><label>Max reps${number('high',base.high,1,999)}</label></div>
-    <label>Step (kg)${number('step',base.step,.01,50,.01)}</label>
+    ${planStepFields(base.step)}
     <label>Pause for weeks · 0 to keep active${number('pause',0,0,520)}</label>
     <p class="hint">Paused lifts return automatically. Existing results remain visible.</p>${submit('Save changes')}`,data=>{
       const low=+data.get('low'),high=+data.get('high');
       if(high<low)return $('#error').textContent='Check the rep range.';
       if(Object.keys(state.drafts||{}).some(k=>k.startsWith(e.id+'@')&&+k.split('@')[1]>=w))return $('#error').textContent='Finish your saved sets in later weeks before changing the plan.';
       const before=structuredClone(state);
-      const patch={id:e.id,w,low,high,sets:+data.get('sets'),pause:+data.get('pause'),step:+data.get('step')};
+      const patch={id:e.id,w,low,high,sets:+data.get('sets'),pause:+data.get('pause'),step:planWeights(data).step};
       state.revisions=(state.revisions||[]).filter(x=>x.id!==e.id||x.w!==w).concat(patch);
       if(!session(+e.id[2],w).some(x=>!x.from)){state=before;return $('#error').textContent='Keep at least one main exercise active, or schedule a break instead.';}
       save('Updated from week '+w,before);
     });
+  bindPlanUnits();
 }
 function pausedLifts(){
   const active=(state.revisions||[]).filter(x=>x.id.startsWith(split()+'-')&&x.pause&&x.w+x.pause>week());

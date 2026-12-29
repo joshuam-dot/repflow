@@ -317,12 +317,13 @@ function options(e, i) {
     ${!e.from ? btn('add:'+i,icon('plus')+'Add accessory to this exercise','secondary wide') : btn('remove:'+i,icon('trash-2')+'Retire accessory','danger wide')}
     ${canSwap?`<label>Default variation<select name="choice" ${r.current?'disabled':''}>${e.choices.map((n,j)=>`<option value="${j}" ${j===e.usual?'selected':''}>${n}</option>`).join('')}</select></label>${r.current?'<p class="hint">This lift is logged. Change variations in a new week.</p>':''}`:''}
     ${e.from?`<p class="tip">${e.until===e.from+1?'One workout':'Weekly'} · ${nameOfDay(day())} · since week ${e.from}. ${state.links?.[e.id]?'Progression shared across days.':'Targets use this accessory’s own working sets.'}</p>`:""}${coachFields(e)}
-    <label>Weight step (kg)${number('step',e.step,.01,50,.01)}</label>
+    ${planStepFields(e.step)}
     <p class="hint">Use the smallest increase available for this lift. Each variation keeps separate targets.</p>${submit('Save settings')}
   `,data=>{
     if(!saveCoachFields(e,data)) return;
-    if(+data.get('step')!==e.step){
-      state.steps[e.id]=Number(data.get('step'));
+    const {step}=planWeights(data);
+    if(step!==e.step){
+      state.steps[e.id]=step;
       const change=state.revisions?.filter(x=>x.id===e.id&&x.w<=week()).sort((a,b)=>b.w-a.w)[0];
       if(change)change.step=state.steps[e.id];
     }
@@ -332,6 +333,7 @@ function options(e, i) {
     }
     save('Exercise settings saved');
   });
+  bindPlanUnits();
 }
 function accessory(parent, abs = false, swap = null, template = null) {
   const bases = workout({...state,revisions:[]},day(),week()).filter(e=>!e.from);
@@ -344,8 +346,8 @@ function accessory(parent, abs = false, swap = null, template = null) {
     <label>Exercise name<input name="name" maxlength="60" required placeholder="e.g. Cable fly" value="${esc(template?.name??(abs?'Weighted Ab Crunch':''))}" autofocus></label>
     <label>Muscle group<select name="muscle" id="muscle" required>${muscles.map((m,i)=>`<option value="${i}" ${muscle===i?'selected':''}>${m}</option>`).join('')}</select></label>
     <div class="fields"><label>Sets${number('sets',Number(template?.sets??3),1,10)}</label><label>Min reps${number('low',Number(template?.low??(abs?15:10)),1,999)}</label><label>Max reps${number('high',Number(template?.high??(abs?15:12)),1,999)}</label></div>
-    <label>Weight step (kg)${number('step',1,.01,50,.01)}</label>
-    <label>Starting weight (kg) · optional<input type="number" name="startKg" min="0" max="2000" step="0.01" inputmode="decimal" placeholder="Or log your first result at the gym"></label>
+    <div class="fields">${loadUnitPicker()}${planStep(1)}</div>
+    ${planStart('startKg','Or log your first result at the gym')}
     <p id="step-hint" class="hint"></p>
     <label class="checkbox"><input type="checkbox" name="once" ${swap?'checked disabled':''}> This workout only${swap?' · replaces '+esc(swap.name):''}</label>
     <label id="accessory-start">Repeat from<select name="defer"><option value="0">Week ${w} · this week</option><option value="1">Week ${w+1} · next week</option></select></label>
@@ -354,7 +356,7 @@ function accessory(parent, abs = false, swap = null, template = null) {
   `,data=>{
     const name=data.get('name').trim(), slot=data.get('slot'), low=+data.get('low'), high=+data.get('high');
     if(!name || low>high) return $('#error').textContent='Enter a name and a valid rep range.';
-    const start=data.get('startKg');
+    const {step,startKg}=planWeights(data);
     const once=!!swap||data.has('once'),from=w+Number(!once&&data.get('defer')==='1'),until=once?w+1:Infinity;
     if(!bases.some(e=>e.slot===slot)||from>1000000||once&&until>1000000)return $('#error').textContent='Check the attachment and start week.';
     if(state.accessories.some(x=>x.slot===slot&&accessoryKey(x.name)===accessoryKey(name)&&Math.max(x.from,from)<Math.min(x.until??Infinity,until)))return $('#error').textContent='Already scheduled here. Use the existing accessory to keep its progression, or give this variation a distinct name.';
@@ -364,16 +366,17 @@ function accessory(parent, abs = false, swap = null, template = null) {
       const {id,sets,step,low,high}=swap;
       state.revisions=(state.revisions||[]).filter(x=>x.id!==id||x.w!==week()).concat({id,sets,step,low,high,w:week(),pause:1});
     }
-    state.accessories.push({...(once?{until}:{}),...exercise(name,+data.get('muscle'),low,high,+data.get('step'),+data.get('sets')),id:newAccessoryId(slot),slot,from,...(start!==''?{startKg:+start}:{})});
+    state.accessories.push({...(once?{until}:{}),...exercise(name,+data.get('muscle'),low,high,step,+data.get('sets')),id:newAccessoryId(slot),slot,from,...(startKg!=null?{startKg}:{})});
     const k=template?.key;
     if(k)(prefs.moveKeys??={})[state.accessories.at(-1).id]=k;
-    state.steps[state.accessories.at(-1).id]=+data.get('step');
+    state.steps[state.accessories.at(-1).id]=step;
     forgetForm();storePrefs();save(once?'Saved for this workout':'Every '+workoutDay+' workout from week '+from,before);
   });
   const form=dialog.querySelector('form'),once=form.elements.once,defer=form.elements.defer;
   // Update dependent fields before the form records the input event.
   if(!template&&!abs&&!swap)$('#slot').oninput=()=>$('#muscle').value=bases[$('#slot').selectedIndex].muscle;
   rememberForm(draftKey);
+  bindPlanUnits();
   const preview=()=>{
     if(!form.isConnected)return;
     if(swap)once.checked=true;
@@ -382,8 +385,8 @@ function accessory(parent, abs = false, swap = null, template = null) {
     $('#accessory-progression').hidden=oneOff;
     $('#dialog [type=submit]').textContent=swap?'Swap this workout':oneOff?'Add once':from>w?'Repeat from week '+from:'Add recurring accessory';
     $('#accessory-schedule').textContent=(oneOff?workoutDay+' · week '+w+' only':'Every '+workoutDay+' workout from week '+from+' until retired')+' · '+plan+'. Starting weight is a target. Log the lift when you train.';
-    const start=$('[name=startKg]').value,step=+$('[name=step]').value;
-    $('#step-hint').textContent=!oneOff&&start&&step?(+start>0&&step>+start*.1+.00001?'This step exceeds 10%. Your target will hold until you choose a smaller step.':'After all sets reach '+$('[name=high]').value+' reps · '+weightText(round(+start+step))+' if available.'):'';
+    const fields=form.elements;
+    $('#step-hint').textContent=fields.startKg.validity.valid&&fields.step.validity.valid?planWeightHint(planWeights(new FormData(form)),fields.loadUnit.value,!oneOff&&fields.high.value):'';
   };
   form.addEventListener('input',preview);
   form.addEventListener('reset',()=>queueMicrotask(preview));

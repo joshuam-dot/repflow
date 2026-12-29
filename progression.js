@@ -1,7 +1,10 @@
 'use strict';
 const unit=()=>prefs.pounds?'lb':'kg';
-const displayLoad=kg=>kg===''?'':round(kg*(prefs.pounds?2.20462262:1));
-const inputLoad=v=>round(v/(prefs.pounds?2.20462262:1));
+const poundsPerKg=2.20462262;
+const loadInUnit=(kg,u)=>kg===''?'':round(kg*(u==='lb'?poundsPerKg:1));
+const loadInKg=(v,u)=>round(v/(u==='lb'?poundsPerKg:1));
+const displayLoad=kg=>loadInUnit(kg,unit());
+const inputLoad=v=>loadInKg(v,unit());
 const ruleNames={regular:'Handbook',gradual:'Gradual · increase one set at a time',individual:'Progress each set separately',assisted:'Assisted · reduce assistance',body:'Added weight · adjust for body mass',percent:'Percentage of training max',bank:'Total reps · rep bank',steady:'Fixed load · progress reps'};
 let weighIns=[];
 async function refreshMass(){
