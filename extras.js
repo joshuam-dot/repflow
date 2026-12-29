@@ -6,11 +6,12 @@ function toolSections(){
   return [
     ['Quick access',toolRows],
     ['Today',[['today-panel','calendar-days','Daily briefing'],['health-import','activity','Samsung Health'],['workout-menu','dumbbell','Workout setup'],['home-layout','layers','Home layout'],['patterns','clock-3','Recovery patterns'],['performance','trending-up','Performance'],['stockroom','book-open','Food & stock'],['migration','history','Phone transfer']]],
-    ['Training',[['training-prefs','timer','Gym controls'],['routines','layers','Custom programs'],['future','calendar-days','Calendar & breaks'],['load-tool','weight','Adjustable weights'],['busy','repeat-2','Equipment in use'],['library','book-open','Exercise library']]],
+    ['Training',[['compare-sets','trending-up','Compare sets'],['training-prefs','timer','Gym controls'],['routines','layers','Custom programs'],['future','calendar-days','Calendar & breaks'],['load-tool','weight','Adjustable weights'],['busy','repeat-2','Equipment in use'],['library','book-open','Exercise library']]],
     ['Activity & food',[['cardio','activity','Cardio & steps'],['intervals','timer','Intervals'],['recovery-day','clock-3','Recovery day'],['food-tools','book-open','Meal planning']]],
     ['Your progress',[['growth','target','Muscle dashboard'],['journey','trophy','My journey'],['history-search','history','Search & notebook'],['check-data','circle-check','Data checks']]]];
 }
 const toolAliases={
+  'compare-sets':'compare same weight sets reps history previous matches',
   'gym-desk':'measure rest tracking finish time partner swipe notifications',
   'measured-history':'recorded rest times between sets',
   'timed-home':'planks holds carries stopwatch hangs seconds',

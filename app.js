@@ -544,6 +544,7 @@ document.addEventListener('click',event=>{
     case 'exchange':return accessory(e,false,e);
     case 'last-miss':case 'beat':return quickActual(i,action==='last-miss');
     case 'lift-log':return liftLog(i);
+    case 'compare-sets':case 'compare-saved':return compareSets(i,action==='compare-saved');
     case 'hub':return toolsHub();
     case 'progression-list':return progressionList();
     case 'busy':return busyEquipment();

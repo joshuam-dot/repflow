@@ -95,3 +95,15 @@ dialog .timed-row{background:var(--bg)}
 #timed-clock.met{color:var(--green)}
 #timed-progress{display:block;width:100%;height:6px;margin:14px 0 18px}
 .timed-face button{flex:1;min-height:54px}
+.fields.match-select{grid-template-columns:repeat(2,minmax(0,1fr))}
+#match-report{margin:18px 0 12px;overflow-wrap:anywhere}
+#match-report p{margin:7px 0 13px}
+#match-report .rep-change{padding:11px 14px;border-radius:12px;background:var(--bg);font-size:14px}
+#match-report table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+#match-report :is(th,td){text-align:left;border-bottom:1px solid var(--border);padding:10px 4px}
+#match-report :is(th,td):last-child{text-align:right}
+#match-report small{display:block;color:var(--muted);font-size:11px;font-weight:450;white-space:nowrap}
+#match-report td div{display:flex;gap:6px;align-items:center;justify-content:flex-end}
+#match-report :is(td,th):nth-child(2){width:41%;text-align:right}
+#match-report progress{flex:1;width:0;min-width:8px;height:8px}
+#match-report .chosen{background:var(--bg);font-weight:700}

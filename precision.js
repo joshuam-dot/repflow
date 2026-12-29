@@ -156,7 +156,77 @@ function shortRotation(i){
     save('Rotation scheduled from week '+w,before);
   });
 }
+// Use the original set positions. Removing skips or drops would shift later
+// sets and turn an unrelated effort into a match.
+const recordedMachine=r=>prefs.configByResult?.[detailId(r,r.week)]||'';
+function comparisonRows(e){
+  const link=state.links?.[e.id];
+  return state.history.filter(r=>r.id===e.id||(link&&r.split===split()&&r.name===e.name&&state.links[r.id]===link))
+    .sort((a,b)=>b.week-a.week||b.day-a.day);
+}
+function comparableAttempt(r,n){
+  return n<r.reps.length&&(!r.methods?.[n]||r.methods[n].kind==='fail');
+}
+function earlierAttempts(rows,selected,n){
+  if(!comparableAttempt(selected,n))return [];
+  return rows.filter(r=>(r.week<selected.week||r.week===selected.week&&r.day<selected.day)&&r.name===selected.name&&
+    (r.gymId||'')===(selected.gymId||'')&&recordedMachine(r)===recordedMachine(selected)&&
+    r.loadMode===selected.loadMode&&comparableAttempt(r,n)&&r.weights[n]===selected.weights[n]);
+}
+function attemptReport(e,rows,r,n){
+  const shared=rows.some(x=>x.id!==e.id);
+  const when=x=>'W'+x.week+(shared?' D'+(x.day+1):'');
+  const gym=r.gymId?(prefs.profiles.find(g=>g.key===r.gymId)?.name||'Saved gym'):'No gym label';
+  const machine=recordedMachine(r)||'No machine label';
+  const label=liveSetText(e,r.weights[n],r.reps[n],r.loadMode==='assisted',r.methods?.[n]);
+  const title='<h3>'+esc(label)+'</h3><p class="hint">'+esc(gym)+' · '+esc(machine)+'</p>';
+  if(!comparableAttempt(r,n))return title+'<p>Choose a standard set to compare. Skips, drop sets, extra sets, AMRAP and separate sides stay in lift history.</p>';
+  const earlier=earlierAttempts(rows,r,n),matches=[r,...earlier];
+  const best=earlier.reduce((top,x)=>!top||x.reps[n]>top.reps[n]?x:top,null);
+  const delta=earlier.length?r.reps[n]-earlier[0].reps[n]:0;
+  const change=!delta?'Same reps':(delta>0?'+':'')+delta+' rep'+(Math.abs(delta)===1?'':'s');
+  const overview=best?'<p class="rep-change"><b>'+change+' vs '+when(earlier[0])+'</b><br>Previous best · '+best.reps[n]+' reps in '+when(best)+'</p>':
+    '<p>No earlier match for this set and load. Try another week or set.</p>';
+  const max=Math.max(1,r.reps[n],best?.reps[n]||0);
+  const table=list=>'<table aria-label="Set '+(n+1)+' attempts"><thead><tr><th>Week</th><th>Reps</th><th>Rest</th></tr></thead><tbody>'+
+    list.map(x=>'<tr'+(x===r?' class="chosen"':'')+'><th scope="row">'+when(x)+'<small>'+esc(dayOf(x))+'</small></th>'+
+      '<td><div><progress aria-hidden="true" max="'+max+'" value="'+x.reps[n]+'"></progress>'+x.reps[n]+'</div></td>'+
+      '<td>'+(x.restBefore?.[n]?clockFormat(x.restBefore[n]*1000):'—')+'</td></tr>').join('')+'</tbody></table>';
+  return title+(shared?'<p class="hint">Includes linked accessory days. D is the program day.</p>':'')+overview+table(matches.slice(0,8))+
+    (matches.length>8?'<details class="checklist"><summary>'+ (matches.length-8)+' older matches</summary>'+table(matches.slice(8))+'</details>':'')+
+    '<p class="hint">Same set number, recorded load, gym and machine labels. Assistance is separate. Misses count as zero. Rest before each set is shown in minutes and seconds when recorded.</p>';
+}
+function compareSets(i,fromSaved=false){
+  const available=session().map((e,j)=>({e,j,rows:comparisonRows(e)})).filter(x=>x.rows.length);
+  if(!available.length)return modal('Compare sets','<p>Log a lift on this training day to compare the same weight and set number across weeks.</p>'+btn('close','Back to workout','secondary wide'));
+  modal('Compare sets',`<label>${esc(nameOfDay(day()))} · Logged lifts<select id="match-lift">${available.map(({e,j})=>'<option value="'+j+'" '+(i===j?'selected':'')+'>'+esc(e.name)+'</option>').join('')}</select></label>
+    <div class="fields match-select"><label>Week<select id="match-week"></select></label><label>Set<select id="match-set"></select></label></div>
+    <div id="match-report" aria-live="polite"></div>
+    ${fromSaved?btn('back-to-saved','Back to saved lift','primary wide'):''}
+    <div id="match-history"></div>`);
+  const lift=$('#match-lift'),w=$('#match-week'),set=$('#match-set');
+  let current,selected;
+  set.onchange=()=>{$('#match-report').innerHTML=attemptReport(current.e,current.rows,selected,+set.value);};
+  w.onchange=()=>{
+    const previous=set.value;
+    selected=current.rows[w.selectedIndex];
+    set.innerHTML=selected.reps.map((_,j)=>'<option value="'+j+'">Set '+(j+1)+'</option>').join('');
+    if(previous!==''&&+previous<selected.reps.length)set.value=previous;
+    else set.selectedIndex=Math.max(0,selected.reps.findIndex((_,j)=>comparableAttempt(selected,j)));
+    set.onchange();
+  };
+  lift.onchange=()=>{
+    current=available.find(x=>x.j===+lift.value);
+    const shared=current.rows.some(x=>x.id!==current.e.id);
+    w.innerHTML=current.rows.map(x=>'<option value="'+x.week+(shared?'-'+x.day:'')+'">W'+x.week+(shared?' D'+(x.day+1):'')+'</option>').join('');
+    w.selectedIndex=Math.max(0,current.rows.findIndex(x=>x.week<week()||x.week===week()&&x.day<=day()));
+    set.replaceChildren();w.onchange();
+    $('#match-history').innerHTML=btn('lift-log:'+current.j,'Lift history','secondary wide');
+  };
+  if(fromSaved)$('[data-action=back-to-saved]').onclick=()=>liftComplete(i);
+  lift.onchange();
+}
 function liftLog(i){
   const e=session()[i],list=state.history.filter(x=>x.id===e.id).sort((a,b)=>b.week-a.week);
-  modal(e.name,setupRecords(e)+(list.map(r=>'<div class="plan-item"><b>Week '+r.week+'</b> · '+summary(r)+'<p>'+esc(prefs.lastNotes?.[detailId(r,r.week)]||'')+'</p>'+r.weights.map((_,j)=>r.methods?.[j]?.kind==='skip'?'<p>Skipped · '+esc(prefs.skipWhy?.[detailId(r,r.week)+'-'+j]||'Unspecified')+'</p>':'').join('')+'</div>').join('')||'<p>No logged sets yet.</p>')+btn('precise:'+i,'Load options','secondary wide'));
+  modal(e.name,(comparisonRows(e).length?btn('compare-sets:'+i,'Compare sets at the same weight','secondary wide'):'')+setupRecords(e)+(list.map(r=>'<div class="plan-item"><b>Week '+r.week+'</b> · '+summary(r)+measuredRestLines(r)+'<p>'+esc(prefs.lastNotes?.[detailId(r,r.week)]||'')+'</p>'+r.weights.map((_,j)=>r.methods?.[j]?.kind==='skip'?'<p>Skipped · '+esc(prefs.skipWhy?.[detailId(r,r.week)+'-'+j]||'Unspecified')+'</p>':'').join('')+'</div>').join('')||'<p>No logged sets yet.</p>')+btn('precise:'+i,'Load options','secondary wide'));
 }
