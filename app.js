@@ -600,6 +600,7 @@ document.addEventListener('click',event=>{
     case 'rep-history':return showTargetHistory(i);
     case 'compare-sets':case 'compare-saved':return compareSets(i,action==='compare-saved');
     case 'hub':return toolsHub();
+    case 'find-lift':return toolsHub(true);
     case 'progression-list':return progressionList();
     case 'busy':return busyEquipment();
     case 'measured-history':return measuredHistory();

@@ -31,7 +31,7 @@ const toolAliases={
   'vault':'cloud backup restore security passphrase',
   'training-prefs':'units kg pounds lb lbs',
   'transfer':'backup migration export import',
-  'release':'whats new updates changes',
+  'release':'whats new updates changes guide missed reps switch lift copy set fill blank weights',
   'busy':'busy equipment occupied reorder queue',
   'plates':'plate calculator barbell',
   'timer':'rest countdown',
@@ -61,34 +61,87 @@ function matchingTools(tools,words){
   // A query like "rest" should not surface restore controls.
   return exact.length?exact:partial;
 }
-function toolsHub(){
+function workoutMatches(list){
+  const entries=localList(entryKey,{}),later=prefs.later?.[clockId()]||[];
+  return queueIndices(list).map(i=>{
+    const e=list[i],done=!!records(state,e.id,week()).current;
+    const n=draftSets(state,e,week()).length,pending=pendingInputs(e,i,entries).length;
+    const deferred=!done&&later.includes(e.id);
+    const status=[done?'Logged':n?n+' of '+e.sets+' sets saved':'To do',pending?'Unsubmitted':'',deferred?'Later':'',e.from?'Accessory':''].filter(Boolean);
+    const terms=[e.name,...status,done?'completed finished':'remaining unfinished',n||pending?'draft drafts resume':'',deferred?'busy deferred':'',e.from?'accessories':''];
+    return {i,words:toolWords(terms.join(' ')),label:status.join(' · '),draft:!!(n||pending),later:deferred,logged:done};
+  });
+}
+function toolsHub(liftsOnly=false){
   const visible=new Set(navOrder(navRows).map(([id])=>id));
   const hiddenPages=navRows.filter(([id])=>!visible.has(id));
   const sections=[...(hiddenPages.length?[['Pages',hiddenPages]]:[]),...toolSections()];
   const gridOf=links=>'<div class="feature-grid">'+links.map(([id,glyph,n])=>btn(id,icon(glyph,17)+n,'toolbtn')).join('')+'</div>';
-  modal('More','<input type="search" id="tool-filter" aria-label="Find a tool" placeholder="Find a tool · try sleep" maxlength="64" enterkeyhint="search">'+
+  modal('More','<div class="tool-search"><input type="search" id="tool-filter" aria-label="Find a tool or lift" placeholder="Find a tool or lift" maxlength="64" enterkeyhint="search">'+
+    btn('lift-filter','Lifts','toolbtn','Show lifts from this workout only')+'</div>'+
     '<div id="filtered-tools" hidden></div><div id="all-tools">'+layoutButton()+sections.map(([heading,links],i)=>{
     const grid=gridOf(links);
     return prefs.collapseTools?'<details class="checklist" '+(!i||heading==='Quick access'?'open':'')+'><summary>'+heading+'</summary>'+grid+'</details>':'<h3 class="spaced">'+heading+'</h3>'+grid;
   }).join('')+
     '<p class="hint">Tools work on this device. Include settings and nutrition in your encrypted export to keep activity, notes and food plans.</p>'+btn('transfer','Encrypted transfer','secondary wide')+btn('release','What’s new','textbutton wide')+'</div>');
   const input=$('#tool-filter'),hits=$('#filtered-tools'),all=$('#all-tools'),tools=toolDirectory();
+  const toggle=$('#dialog [data-action=lift-filter]'),list=session(),active=clockId(),lifts=workoutMatches(list);
+  const shortcuts=document.createElement('div');
+  shortcuts.className='lift-filters';hits.before(shortcuts);
+  for(const [key,title] of [['draft','Drafts'],['later','Later'],['logged','Logged']]){
+    if(!lifts.some(x=>x[key]))continue;
+    const button=document.createElement('button');
+    button.type='button';button.className='toolbtn';button.textContent=title;button.dataset.status=key;
+    button.onclick=()=>{input.value=button.getAttribute('aria-pressed')==='true'?'':title;input.oninput();};
+    shortcuts.append(button);
+  }
+  function reset(){liftsOnly=false;input.value='';input.oninput();input.focus();}
+  toggle.onclick=()=>{liftsOnly=!liftsOnly;input.oninput();};
   input.oninput=()=>{
     const words=toolWords(input.value);
-    all.hidden=!!words.length;hits.hidden=!words.length;
-    if(!words.length)return hits.replaceChildren();
-    const found=matchingTools(tools,words);
-    hits.innerHTML='<p class="hint" role="status">'+(found.length?found.length+' tool'+(found.length===1?'':'s'):'No matching tools. Try a shorter name.')+'</p>'+
-      gridOf(found)+btn('clear-filter','Show all tools','textbutton wide');
-    hits.querySelector('[data-action="clear-filter"]').onclick=()=>{input.value='';input.oninput();input.focus();};
+    toggle.setAttribute('aria-pressed',String(liftsOnly));
+    shortcuts.hidden=!liftsOnly||!shortcuts.childElementCount;
+    let status='';
+    for(const b of shortcuts.children){
+      const pressed=liftsOnly&&words.length===1&&words[0]===b.textContent.toLowerCase();
+      b.setAttribute('aria-pressed',String(pressed));
+      if(pressed)status=b.dataset.status;
+    }
+    input.placeholder=liftsOnly?'Lift name or status':'Find a tool or lift';
+    all.hidden=liftsOnly||!!words.length;hits.hidden=!all.hidden;
+    if(hits.hidden)return hits.replaceChildren();
+    const found=liftsOnly?[]:matchingTools(tools,words);
+    // Prefer a status like "later" over a partial name like "lateral raise".
+    const exact=lifts.filter(x=>words.every(w=>x.words.includes(w)));
+    const matches=status?lifts.filter(x=>x[status]):exact.length?exact:lifts.filter(x=>words.every(w=>x.words.some(t=>t.includes(w))));
+    const counts=[found.length&&found.length+' tool'+(found.length===1?'':'s'),matches.length&&matches.length+' lift'+(matches.length===1?'':'s')].filter(Boolean);
+    const empty=liftsOnly?'No matching lifts. Try a name or clear the search.':'No matching tools or lifts. Try a shorter name.';
+    hits.innerHTML='<p class="hint" role="status">'+(counts.join(' · ')||empty)+'</p>'+
+      (found.length?gridOf(found):'')+
+      (matches.length?'<h3>'+esc(nameOfDay(day()))+' · Week '+week()+'</h3><p class="hint">Tap a lift to open Sets &amp; targets.</p><div class="lift-switcher">'+
+        matches.map(({i,label})=>btn('find-card:'+i,'<b>'+esc(list[i].name)+'</b><small>'+esc(label)+'</small>','switch-row')).join('')+'</div>':'')+
+      btn('clear-filter','Show all tools','textbutton wide');
+    hits.querySelector('[data-action="clear-filter"]').onclick=reset;
+    for(const {i} of matches)hits.querySelector('[data-action="find-card:'+i+'"]').onclick=()=>{
+      if($('#privacy-screen')||!dialog.open||!hits.isConnected)return;
+      if(active!==clockId()||session()[i]?.id!==list[i].id)return toolsHub(true);
+      if(page!=='workout')changePage('workout');else dialog.close();
+      const panel=$('.lift[data-index="'+i+'"] .set-grid');
+      if(!panel)return;
+      panel.open=true;
+      const summary=panel.querySelector('summary');
+      summary.focus({preventScroll:true});
+      summary.scrollIntoView({block:'center'});
+    };
   };
   input.onkeydown=event=>{
     if(event.key!=='Enter'||event.isComposing)return;
     event.preventDefault();
-    const results=hits.querySelectorAll('.toolbtn');
+    const results=hits.querySelectorAll('.toolbtn,.switch-row');
     if(results.length===1)results[0].click();
     else input.blur();
   };
+  input.oninput();
 }
 function progressionList(){
   const rows=session().map((e,i)=>{

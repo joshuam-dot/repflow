@@ -152,7 +152,7 @@ function lockScreen() {
 document.addEventListener('visibilitychange',()=>{if(document.hidden)lockScreen();});
 window.addEventListener('pagehide',lockScreen);
 window.addEventListener('storage',ev=>{if(ev.key===lockKey){if(ev.newValue)lockScreen();else{$('#privacy-screen')?.remove();document.documentElement.classList.remove('private');}}});
-const releaseKey='repflow.release.plus.4';
+const releaseKey='repflow.release.plus.5';
 function acknowledgeRelease(){
   try{localStorage.setItem(releaseKey,'seen');}catch{}
   $('#release-note')?.remove();
@@ -164,18 +164,25 @@ function displayRelease(){
   }catch{}
 }
 function releaseNotes() {
-  modal('What’s new',`<p class="kicker">Workout tools</p>
-    <h3>Compare and correct your sets</h3>
-    <p>See the same set from your last session as you lift. Tap Edit under Saved sets to fix an earlier entry without undoing later sets.</p>
-    <p>Gradual progression lets you move one set at a time to the heavier weight. The handbook stays the default.</p>
+  modal('What’s new',`<h3>Find a lift mid-workout</h3>
+    <p>Open More → Lifts to find a draft, a logged lift or a station you left for later. During set tracking, tap Switch lift to change stations.</p>
+    <div class="feature-grid">${btn('find-lift','Find a lift','toolbtn')+btn('compare-sets','Compare sets','toolbtn')}</div>
+    <h3>Missed a rep?</h3>
+    <p>Tap Missed, choose the set and enter your reps. Blank weights fill from the target. Hit it checks for an unfinished entry first.</p>
+    <p>Want smaller increases? Gradual moves one set at a time to a heavier weight. The handbook stays the default.</p>
     ${btn('progression-list','Review progression by lift','secondary wide')}
-    <h3 class="spaced">Set up your gym screen</h3>
-    <p>Try Simple for fewer tabs. Search More for a tool by name or type a word like “plank” or “sleep”.</p>
-    <div class="feature-grid">${btn('screen-layout','Choose layout','toolbtn')+btn('hub','Find a tool','toolbtn')}</div>
-    <h3>Plan and track</h3>
-    <p>Reuse accessory groups across days. Time holds and carries, or turn on measured rest under In the gym. See sleep, steps and training together on the recovery calendar.</p>
-    <div class="feature-grid">${btn('accessory-groups','Accessory groups','toolbtn')+btn('timed-home','Timed exercises','toolbtn')+btn('gym-desk','In the gym','toolbtn')+btn('recovery-calendar','Recovery calendar','toolbtn')}</div>
+    <h3 class="spaced">Plan accessories</h3>
+    <p>Start an accessory now or next week. Review its starting weight, reuse a group or bring back a retired lift.</p>
+    <div class="feature-grid">${btn('upcoming-accessories','Upcoming accessories','toolbtn')+btn('past-accessories','Past accessories','toolbtn')+btn('accessory-groups','Accessory groups','toolbtn')+btn('timed-home','Timed exercises','toolbtn')}</div>
+    <h3>Check your training days</h3>
+    <p>Review sleep and steps alongside your workouts. Recovery comparisons leave your lifting targets unchanged.</p>
+    <div class="feature-grid">${btn('recovery-calendar','Recovery calendar','toolbtn')+btn('compare-days','Compare days','toolbtn')}</div>
+    <h3>Set up your phone</h3>
+    <p>Choose a simpler screen, adjust gym controls or preview a backup before restoring it.</p>
+    <div class="feature-grid">${btn('screen-layout','Choose layout','toolbtn')+btn('gym-desk','In the gym','toolbtn')+btn('verify-json','Check workout backup','toolbtn')+(window.repflowAppStatus?btn('app-status','Updates &amp; offline files','toolbtn'):btn('hub','Find a tool','toolbtn'))}</div>
     <details class="checklist"><summary>Earlier updates</summary>
+    <h3>Compare and correct your sets</h3>
+    <p>See the same set from your last session as you lift. Tap Edit under Saved sets to fix an earlier entry without undoing later sets. Turn on measured rest under In the gym.</p>
     <h3>Training companion</h3><p>Open More for training reviews, seven-day meal plans, a partner log and recovery reports. Use Settings → Security &amp; backups → Privacy for optional local encryption, device unlock and backup tests. Update the Android helper separately for device verification.</p><h3>Sets &amp; targets</h3><p>Open a lift’s set table for quick corrections and load options. More adds local coaching, muscle planning, food costs and progress tools. Settings → Security shows exactly what is backed up.</p><h3>Repflow Health 3</h3><p>Update the optional Android helper for encrypted transfers and extra readings. Enter the code on the phone before reviewing.</p><h3>Today &amp; Samsung Health</h3><p>Open More for your daily briefing, workout setup, performance, shopping and Samsung Health. The optional Android helper reads steps and sleep on request. Choose your own home layout and enable new gym controls separately.</p><h3>Training tools</h3><p>Open More for gym controls, calendar, cardio, meals and your journey. Tap ⋮ on a lift to edit future sets, pause it or select a progression rule. Accessories can also move or share progress across days.</p><p>Custom programs stay separate. Use encrypted transfer with settings and nutrition to save personal tools. Profile pictures stay on this device.</p><h3>Training studio</h3><p>Open Insights for coaching reviews, training analysis and transformation reports. Use Program to customise blocks and gym equipment. Choose set types during a workout.</p>
     <p>Nutrition now includes South African products, recipes, barcode lookup and pantry tools. Settings adds appearance controls, encrypted transfers and a deleted lifts bin.</p>
     <h3>Workout</h3><p>Daily check-ins, reordering, quick rep corrections, smart rest, reps in reserve and return mode. Try one-handed mode under Coaching & equipment.</p>

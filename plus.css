@@ -42,6 +42,13 @@
 #dialog .live-head .set-status{position:static;grid-column:1/-1;padding:0}
 @media(max-height:520px){#dialog .live-head{position:static}}
 .lift-switcher{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.tool-search{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+.tool-search #tool-filter{min-width:0;flex:1;margin:0;min-height:44px}
+.tool-search button{min-height:44px}
+.lift-filters:not([hidden]){display:flex;gap:6px}
+.lift-filters button{flex:1;min-width:0;min-height:44px;padding:5px;font-size:13px}
+:is(.tool-search,.lift-filters) button[aria-pressed=true]{border-color:var(--orange);color:var(--orange);box-shadow:inset 0 0 0 1px var(--orange)}
+#filtered-tools .switch-row{min-height:58px}
 .switch-row{display:grid;justify-content:stretch;gap:4px;text-align:left;padding:12px 14px;border-radius:12px;overflow-wrap:anywhere;border:1px solid var(--border);background:var(--panel)}
 .switch-row b{font-size:15px}
 .switch-row small,.switch-row span{font-size:12px;line-height:1.45}
