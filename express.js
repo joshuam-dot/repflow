@@ -45,17 +45,85 @@ function sessionDate(){
       storePrefs();save('Workout date saved',before);
     });
 }
+function extraSetButton(r,i,wide=false){
+  if(!r)return '';
+  const full=r.weights.length>=10;
+  if(full&&r.methods?.at(-1)?.kind!=='extra')return '';
+  return btn('extra-set:'+i,full?'Manage extra sets':wide?'Add extra set':'Extra set',wide?'secondary wide':'toolbtn');
+}
 function extraSet(e){
+  if(!e)return;
   const r=records(state,e.id,week()).current;
-  if(!r||r.weights.length>=10)return;
-  modal('Extra set',`<p>${esc(e.name)} · today only. Counts toward volume. Future targets still use your prescribed sets.</p>
-    <div class="fields"><label>${unit()}${number('load',displayLoad(r.weights.at(-1)),0,displayLoad(2000),.01)}</label><label>Reps${number('reps',r.reps.at(-1),0,999)}</label></div>
-    ${submit('Save extra set')}`,data=>{
-      const kg=inputLoad(+data.get('load'));if(!checkLoad(e,[kg]))return;
+  if(!r)return;
+  const count=r.weights.length,full=count>=10,removable=count>1&&r.methods?.at(-1)?.kind==='extra';
+  if(full&&!removable)return;
+  const valid=()=>r===records(state,e.id,week()).current&&r.weights.length===count;
+  const paired=r.perHand&&!r.loadMode,combined=paired&&prefs.pairEntry?.[e.id]===2;
+  const factor=combined?2:1;
+  const label=r.loadMode?'Assistance':combined?'Combined pair':paired?'Per hand':'Weight';
+  const extras=r.methods?.filter(m=>m?.kind==='extra').length||0;
+  const display=kg=>displayLoad(kg*factor);
+  const read=v=>round(inputLoad(+v)/factor);
+  const step=gearFor(e)?.step||e.step;
+  // A split-side result stores the lower values as its working baseline.
+  // Never use those minima to fill an actual extra set.
+  const last=r.reps.findLastIndex((n,i)=>n>0&&!['skip','fail'].includes(r.methods?.[i]?.kind));
+  const sides=r.methods?.[last]?.kind==='sides',ready=last>=0&&!sides;
+  const kg=ready?r.weights[last]:null,reps=ready?r.reps[last]:'';
+  function control(name,title,value,max,delta){
+    return '<div><label for="extra-'+name+'">'+title+'</label><div class="stepper">'+
+      btn('extra-minus-'+name,icon('minus',18),'','Decrease '+title)+
+      number(name,value,0,max,name==='load'?0.01:1,'id="extra-'+name+'" data-delta="'+delta+'"')+
+      btn('extra-plus-'+name,icon('plus',18),'','Increase '+title)+'</div></div>';
+  }
+  const context=last<0?'Enter the weight and reps you completed.':
+    'Set '+(last+1)+' · '+esc(loggedSetText(r,last))+(sides?'<br>Enter one common weight and rep count for this extra set.':'');
+  const form='<p class="tip">'+context+'</p><div class="extra-fields">'+
+    control('load',label+' ('+unit()+')',ready?display(kg):'',display(2000),step)+
+    control('reps','Reps',reps,999,1)+'</div><p id="extra-preview" aria-live="polite"></p>'+submit('Save extra set');
+  modal(full?'Manage extra sets':'Extra set', '<h3>'+esc(e.name)+'</h3>'+
+    '<p>Week '+week()+' · '+count+' set'+(count===1?'':'s')+' logged'+(extras?', including '+extras+' extra':'')+'. Extra sets apply to this workout only. Your prescribed sets determine next week’s target.</p>'+
+    (full?'<p class="tip">Set limit reached at 10. You can remove the last extra set below.</p>':form)+
+    (removable?btn('remove-extra','Remove set '+count+' · '+esc(loggedSetText(r,count-1)),'danger wide'):''),
+    data=>{
+      if(full||!valid())return;
+      const load=read(data.get('load')),n=+data.get('reps');
+      if(!Number.isFinite(load)||load<0||load>2000||!Number.isInteger(n)||n<0||n>999)return;
+      if(!checkLoad(e,[load])||!checkReps(e,[n]))return;
       const before=structuredClone(state);
-      r.methods??=[];while(r.methods.length<r.weights.length)r.methods.push(null);
-      r.methods.push({kind:'extra'});r.weights.push(kg);r.reps.push(+data.get('reps'));save('Extra set saved',before);
+      r.methods??=[];while(r.methods.length<count)r.methods.push(null);
+      r.methods.push({kind:'extra'});r.weights.push(load);r.reps.push(n);
+      pulse();save('Extra set saved',before);
     });
+  if(removable)$('#dialog [data-action=remove-extra]').onclick=()=>{
+    if(!valid())return;
+    modal('Remove last extra set?', '<h3>'+esc(e.name)+'</h3><p>Set '+count+' · '+esc(loggedSetText(r,count-1))+'</p>'+
+      submit('Remove extra set')+btn('cancel-extra','Keep set','secondary wide'),()=>{
+        if(!valid()||r.methods.at(-1)?.kind!=='extra'||count<=1)return;
+        const before=structuredClone(state);
+        r.weights.pop();r.reps.pop();r.methods.pop();
+        if(!r.methods.some(Boolean))delete r.methods;
+        r.restBefore?.splice(count-1);
+        save('Extra set removed',before);
+      });
+    $('#dialog [data-action=cancel-extra]').onclick=()=>extraSet(e);
+  };
+  if(full)return;
+  const load=$('#extra-load'),n=$('#extra-reps'),button=$('#dialog [type=submit]');
+  const update=()=>{
+    const complete=load.validity.valid&&n.validity.valid;
+    const value=read(load.value),same=complete&&ready&&value===kg&&+n.value===reps;
+    button.textContent=same?'Repeat set '+(last+1)+' as extra':'Save extra set';
+    $('#extra-preview').textContent=complete?'Set '+(count+1)+' · '+loggedLoad(r,value)+' × '+n.value+' reps':'';
+  };
+  dialog.querySelector('form').addEventListener('input',update);
+  for(const b of dialog.querySelectorAll('.extra-fields button'))b.onclick=()=>{
+    const field=b.parentElement.querySelector('input'),sign=b.dataset.action.startsWith('extra-plus')?1:-1;
+    const delta=sign*Number(field.dataset.delta);
+    const value=field===load?display(round(read(field.value)+delta)):+field.value+delta;
+    field.value=Math.min(+field.max,Math.max(0,value));update();
+  };
+  update();
 }
 let trackingLift=null;
 function stopSplit(){

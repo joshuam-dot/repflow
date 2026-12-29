@@ -215,7 +215,7 @@ function liftComplete(index) {
     <p class="tip">Week ${week()+1} · ${targetText(e,target)}</p>
     ${next<0?btn('recap','Workout summary','primary wide'):btn('train:'+next,'Next · '+esc(exercises[next].name),'primary wide')}
     ${btn('compare-saved:'+index,'Compare sets at the same weight','secondary wide')}
-    ${e.sets<10?btn('extra-set:'+index,'Add extra set','secondary wide'):''}${btn('log:'+index,'Edit saved lift','secondary wide')}`);
+    ${extraSetButton(result,index,true)}${btn('log:'+index,'Edit saved lift','secondary wide')}`);
   tick();
 }
 function recap() {

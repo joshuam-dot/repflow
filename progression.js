@@ -111,7 +111,7 @@ function standardTarget(e,previous,w=week()){
   return base;
 }
 function liftActions(e,i){
-  return '<div class="feature-grid">'+btn('strategy:'+i,'Progression','toolbtn')+btn('revise:'+i,'Sets & pauses','toolbtn')+btn('star-lift:'+i,prefs.stars?.includes(e.id)?'★ Favourite':'☆ Favourite','toolbtn')+(e.from?btn('distribute:'+i,'Copy / move','toolbtn'):'')+btn('restore-lift:'+i,'Older versions','toolbtn')+btn('simulate:'+i,'Simulate targets','toolbtn')+btn('station:'+i,'Setup photo','toolbtn')+(records(state,e.id,week()).current&&e.sets<10?btn('extra-set:'+i,'Extra set','toolbtn'):'')+'</div>';
+  return '<div class="feature-grid">'+btn('strategy:'+i,'Progression','toolbtn')+btn('revise:'+i,'Sets & pauses','toolbtn')+btn('star-lift:'+i,prefs.stars?.includes(e.id)?'★ Favourite':'☆ Favourite','toolbtn')+(e.from?btn('distribute:'+i,'Copy / move','toolbtn'):'')+btn('restore-lift:'+i,'Older versions','toolbtn')+btn('simulate:'+i,'Simulate targets','toolbtn')+btn('station:'+i,'Setup photo','toolbtn')+extraSetButton(records(state,e.id,week()).current,i)+'</div>';
 }
 function progressionPanel(e){
   const saved=prefs.training?.[e.id]||{mode:'regular'},w=week()+Number(!!records(state,e.id,week()).current);
