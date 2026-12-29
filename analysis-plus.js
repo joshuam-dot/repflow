@@ -42,6 +42,16 @@ function trendProjection(item){
   const rate=(estimate(last)-estimate(first))/span;
   return [3,6,12].map(m=>{const kg=round(estimate(last)+rate*30.44*m);return m+'m · '+(kg>0&&kg<=2000?weightText(kg):'outside range');}).join(' / ');
 }
+// Compare the recorded setup even if a variation was replaced or retired.
+function reviewSetup(r,gyms){
+  const machine=recordedMachine(r),gym=r.gymId||'';
+  const key=JSON.stringify([r.name,r.muscle,gym,machine,!!r.perHand,r.loadMode||'']);
+  if(gym&&!gyms.has(gym))gyms.set(gym,prefs.profiles.find(g=>g.key===gym)?.name||'Saved gym '+(gyms.size+1));
+  const load=r.loadMode?'Assisted':r.perHand?'Per hand':'Standard load';
+  const label=[r.name,muscles[r.muscle],gyms.get(gym)||'No gym label',machine||'No machine label',load].join(' · ');
+  return {key,label};
+}
+const ordinaryScore=(r,i)=>!r.loadMode&&r.weights[i]>0&&r.reps[i]>0&&!r.methods?.[i]?workingScore(r.weights[i],r.reps[i]):0;
 // The same lift can appear more than once on a date, including via linked
 // accessories. Count one best ordinary set per setup, program and date.
 function splitSetups(position=0){
@@ -50,18 +60,14 @@ function splitSetups(position=0){
     if(![3,6].includes(r.split)||r.loadMode||!Number.isFinite(new Date(r.time).getTime()))continue;
     const date=dayOf(r);
     if(date>today)continue;
-    const machine=recordedMachine(r),gym=r.gymId||'';
-    const key=JSON.stringify([r.name,r.muscle,gym,machine,!!r.perHand]);
-    if(gym&&!gyms.has(gym))gyms.set(gym,prefs.profiles.find(g=>g.key===gym)?.name||'Saved gym '+(gyms.size+1));
+    const {key,label}=reviewSetup(r,gyms);
     r.weights.forEach((kg,i)=>{
-      if(kg<=0||r.reps[i]<=0||r.methods?.[i])return;
+      const score=ordinaryScore(r,i);
+      if(!score)return;
       positions.add(i+1);
       if(position&&position!==i+1)return;
-      if(!groups.has(key)){
-        const label=[r.name,muscles[r.muscle],gyms.get(gym)||'No gym label',machine||'No machine label',r.perHand?'Per hand':'Standard load'].join(' · ');
-        groups.set(key,{key,label,3:new Map(),6:new Map()});
-      }
-      const dates=groups.get(key)[r.split],score=workingScore(kg,r.reps[i]);
+      if(!groups.has(key))groups.set(key,{key,label,3:new Map(),6:new Map()});
+      const dates=groups.get(key)[r.split];
       const best=dates.get(date);
       if(!best||score>best.score)dates.set(date,{date,r,i,score});
     });
@@ -95,49 +101,152 @@ function splitSeries({n,rows,days,rate},matched){
     ${rows.length>2?'<details class="checklist"><summary>Between these dates · '+(rows.length-2)+'</summary>'+rows.slice(1,-1).map(line).join('')+'</details>':''}
     ${rows.length>1?line(rows.at(-1)):''}</section>`;
 }
+function reviewPicker(id){
+  return `<div id="${id}-filter-row" hidden><input type="search" id="${id}-filter" aria-label="Filter exercise list" maxlength="64" placeholder="Find a lift, gym or machine">
+    <p class="hint" id="${id}-count" role="status" hidden></p></div>
+    <label id="${id}-picker">Exercise and setup<select id="${id}-setup"></select></label>
+    <div id="${id}-details"></div>`;
+}
+function bindReviewPicker(id,prefix,show){
+  const input=$('#'+id+'-filter'),picker=$('#'+id+'-setup'),count=$('#'+id+'-count');
+  let items=[],selected;
+  function select(){
+    const item=picker.value===''?null:items[+picker.value];
+    if(item)selected=item.key;
+    if(!item&&items.length)$('#'+id+'-details').replaceChildren();
+    else show(item);
+  }
+  function filter(){
+    const words=input.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const options=[];
+    items.forEach((x,i)=>{
+      const text=prefix(x)+x.label;
+      if(words.every(w=>text.toLowerCase().includes(w)))options.push(new Option(text,String(i),false,x.key===selected));
+    });
+    picker.replaceChildren(...options);
+    $('#'+id+'-picker').hidden=!options.length;
+    count.hidden=!words.length;
+    count.textContent=options.length?options.length+' of '+items.length+' setups · summary unchanged':'No matching setups. Clear the search to see all lifts.';
+    select();
+  }
+  input.oninput=filter;picker.onchange=select;
+  return setups=>{
+    items=setups;
+    input.value='';
+    $('#'+id+'-filter-row').hidden=items.length<4;
+    filter();
+  };
+}
 function compareSplits(){
   let data=splitSetups();
   modal('Compare splits',`<p>Three vs six training days · all logged weeks through today.</p>
     <label>Working set<select id="split-position"><option value="0">Best set each day</option>${data.positions.map(n=>'<option value="'+n+'">Set '+n+' only</option>').join('')}</select></label>
     <p id="split-result" class="tip" role="status"></p>
-    <label id="split-picker">Exercise and setup<select id="split-setup"></select></label>
-    <div id="split-details"></div>
+    ${reviewPicker('split')}
     <details class="checklist"><summary>How this comparison works</summary>
       <p>Each split needs at least three distinct dates spanning 14 days or more. Exercise name, muscle, gym, machine and per-hand setting must match. Unlabelled records can only match other unlabelled records.</p>
       <p>Each date uses its highest score for the chosen set number or all positions. Score = weight × (1 + reps ÷ 30), capped at 15 reps. Assisted, zero-load, missed and special sets are excluded.</p>
       <p>First-to-last percentage change × 28 ÷ elapsed days gives the four-week rate. Matched setups count equally. Different training periods can affect results. This doesn’t change your program or targets.</p></details>
     ${btn('training-review','Training review','secondary wide')}`);
-  const position=$('#split-position'),picker=$('#split-setup');
-  function show(){
-    const item=data.setups[+picker.value];
+  const position=$('#split-position');
+  const update=bindReviewPicker('split',x=>(x.matched?'Matched':'Pending')+' · ',item=>{
     $('#split-details').innerHTML=item?'<p class="split-label">'+esc(item.label)+'</p>'+item.series.map(x=>splitSeries(x,item.matched)).join(''):
       '<p>No weighted working sets yet. Log a standard set with weight and reps to get started.</p>';
-  }
-  function draw(previous){
+  });
+  function draw(){
     $('#split-result').textContent=splitComparison(data);
-    $('#split-picker').hidden=!data.setups.length;
-    picker.innerHTML=data.setups.map((x,i)=>'<option value="'+i+'" '+(x.key===previous?'selected':'')+'>'+(x.matched?'Matched':'Pending')+' · '+esc(x.label)+'</option>').join('');
-    show();
+    update(data.setups);
   }
   position.onchange=()=>{
-    const previous=data.setups[+picker.value]?.key;
     data=splitSetups(+position.value);
-    draw(previous);
+    draw();
   };
-  picker.onchange=show;
   draw();
 }
+const reviewWeeks=()=>[4,5,6,7,8].includes(+prefs.reviewSpan)?+prefs.reviewSpan:4;
+const reviewStart=(w,span)=>1+Math.floor((w-1)/span)*span;
+const blockRange=(start,end)=>'W'+start+(end>start?'–'+end:'');
+function reviewBlocks(through=week(),sameLength=false){
+  const span=reviewWeeks(),start=reviewStart(through,span),end=start+span-1;
+  const previousEnd=sameLength?through-span:start-1;
+  const today=dateKey(),groups=new Map(),gyms=new Map();
+  const empty=()=>({logs:0,sets:0,volume:0,scored:0,best:null});
+  const totals=[empty(),empty()];
+  const ranges=[start>1?blockRange(start-span,previousEnd):'',blockRange(start,through)];
+  for(const r of state.history){
+    if(r.split!==split()||r.week<start-span||r.week>through||!Number.isFinite(new Date(r.time).getTime())||dayOf(r)>today)continue;
+    if(r.week<start&&r.week>previousEnd)continue;
+    const {key,label}=reviewSetup(r,gyms),j=r.week<start?0:1;
+    if(!groups.has(key))groups.set(key,{key,label,parts:[empty(),empty()]});
+    const part=groups.get(key).parts[j],total=totals[j],sets=successfulSets(r),volume=tonnage(r);
+    for(const item of [part,total]){item.logs++;item.sets+=sets;item.volume+=volume;}
+    r.weights.forEach((_,i)=>{
+      const score=ordinaryScore(r,i);
+      if(!score)return;
+      part.scored++;total.scored++;
+      if(!part.best||score>part.best.score)part.best={score,r,i};
+    });
+  }
+  const setups=[...groups.values()].map(group=>{
+    const [a,b]=group.parts.map(x=>x.best?.score);
+    return {...group,change:a&&b?percentChange(a,b):null};
+  }).sort((a,b)=>Number(a.change==null)-Number(b.change==null)||a.label.localeCompare(b.label));
+  const changes=setups.filter(x=>x.change!=null).map(x=>x.change);
+  return {through,end,ranges,totals,setups,changes};
+}
+function blockTotals(x){
+  return x.logs?x.sets+' working set'+(x.sets===1?'':'s')+' · '+displayLoad(x.volume).toLocaleString('en-GB')+' '+unit()+' volume · '+x.scored+' scored':'No saved lifts';
+}
+function blockSummary({through,end,ranges,totals,changes}){
+  const line=j=>'<p><b>'+ranges[j]+'</b> · '+blockTotals(totals[j])+'</p>';
+  const result=changes.length?scoreChange(averageOf(changes))+' average change in best score across '+changes.length+' matched setup'+(changes.length===1?'':'s')+'.':
+    ranges[0]?'No setup has a scored set in both blocks yet.':'First block · no earlier block to compare.';
+  return line(1)+(ranges[0]?line(0):'')+'<p>'+result+' '+(through<end?'Partial block through W'+through+' · ends W'+end+'.':'Saved lifts through W'+through+'.')+'</p>';
+}
 function blockReview(){
-  const span=+prefs.reviewSpan||4,start=1+Math.floor((week()-1)/span)*span;
-  const range=w=>state.history.filter(x=>x.split===split()&&x.week>=w&&x.week<w+span);
-  const sets=rs=>rs.reduce((n,r)=>n+successfulSets(r),0);
-  const part=w=>{const list=range(w);return 'Weeks '+w+'–'+(w+span-1)+' · '+sets(list)+' working sets · '+fmtKg(list.reduce((a,x)=>a+tonnage(x),0));};
-  const compare=rankLifts().flatMap(({e})=>{
-    const scores=w=>range(w).filter(x=>x.id===e.id&&sameMachine(e,x)).map(workingResult).filter(Boolean).map(logScore).filter(Boolean);
-    const a=scores(start-span),b=scores(start);
-    return a.length&&b.length?[percentChange(Math.max(...a),Math.max(...b))]:[];
+  return blockSummary(reviewBlocks())+btn('compare-blocks','Compare blocks by exercise','secondary wide');
+}
+function compareBlocks(){
+  const span=reviewWeeks(),current=reviewStart(week(),span),starts=new Set([current]),today=dateKey();
+  for(const r of state.history)if(r.split===split()&&r.week<=week()&&Number.isFinite(new Date(r.time).getTime())&&dayOf(r)<=today)starts.add(reviewStart(r.week,span));
+  const choices=[...starts].sort((a,b)=>b-a).map(s=>{
+    const end=Math.min(week(),s+span-1);
+    return '<option value="'+end+'">'+blockRange(s,end)+(s===current?' · Current':'')+'</option>';
+  }).join('');
+  modal('Compare blocks',`<label>${split()}-day · ${span} weeks per block<select id="block-period">${choices}</select></label>
+    <div id="block-limit"><label class="checkbox"><input id="block-equal" type="checkbox">Use the same number of weeks from the start of the previous block</label></div>
+    <div id="block-summary" role="status"></div>
+    ${reviewPicker('block')}
+    <details class="checklist"><summary>Which sets count?</summary>
+      <p>Choose the current block or an earlier block with saved lifts. Each compares with the immediately preceding block. Totals include saved weeks through the selected week, including retired accessories and previous variations.</p>
+      <p>Working sets have reps and exclude skips and drop sets. Volume adds recorded weight × reps, including drops and separate sides. Per-hand loads count once. Assistance adds no volume.</p>
+      <p>Only standard sets with weight and reps are scored. Score = weight × (1 + reps ÷ 30), capped at 15 reps. The best score in each block is compared for the same exercise, muscle, recorded gym, machine and load type. Each matched setup counts equally. A partial block has fewer opportunities for a best set.</p>
+    </details>${btn('training-review','Training review','secondary wide')}`);
+  const period=$('#block-period'),equal=$('#block-equal');
+  let data;
+  const update=bindReviewPicker('block',x=>x.change==null?'':scoreChange(x.change)+' · ',item=>{
+    const section=j=>{
+      const x=item.parts[j],best=x.best;
+      let detail='';
+      if(best){
+        const {r,i,score}=best;
+        detail='<div class="split-point"><b>'+esc(dayOf(r))+' · W'+r.week+' D'+(r.day+1)+'</b><span>Set '+(i+1)+' · '+esc(loggedSetText(r,i))+'</span><small>Best score '+displayLoad(score)+'</small></div>';
+      }else if(x.logs)detail='<p>No standard weighted set with reps.</p>';
+      return '<section class="day-metric"><h3>'+data.ranges[j]+'</h3><p>'+blockTotals(x)+'</p>'+detail+'</section>';
+    };
+    $('#block-details').innerHTML=item?'<p class="split-label">'+esc(item.label)+'</p>'+
+      (item.change==null?'':'<b>Best score · '+scoreChange(item.change)+'</b>')+section(1)+(data.ranges[0]?section(0):''):
+      '<p>Save a lift to see an exercise breakdown.</p>';
   });
-  return '<p>'+part(start)+'</p>'+(start>1?'<p>'+part(start-span)+'</p>':'')+'<p>'+(compare.length?averageOf(compare)+'% average change in best score on '+compare.length+' shared lifts. ':'')+'Next review at end of week '+(start+span-1)+'. Partial blocks include only saved sets.</p>';
+  function draw(){
+    const through=+period.value;
+    $('#block-limit').hidden=through<=span||through%span===0;
+    data=reviewBlocks(through,equal.checked);
+    $('#block-summary').innerHTML=blockSummary(data);
+    update(data.setups);
+  }
+  period.onchange=()=>{equal.checked=false;draw();};
+  equal.onchange=draw;draw();
 }
 function trainingReview(){
   const list=rankLifts(),gaps=deficitList(),alert=fatigueSummary(),w=week()+1;
@@ -147,7 +256,7 @@ function trainingReview(){
   modal('Training review',`<div class="plan-item"><b>${alert||'No repeated decline across multiple lifts'}</b>
     <p>${gaps.length?'Next week below your weekly targets · '+gaps.map(x=>x.n+' −'+(x.goal-x.sets)+' sets').join(' · '):'Set personal weekly targets in the muscle dashboard to check gaps.'}</p>
     ${btn('deload:'+w,'Preview a lighter week','secondary wide')+btn('accessory-lab','Review accessory plan','secondary wide')}</div>
-    <h3>Block comparison</h3>${blockReview()}<label>Weeks per review${number('span',+prefs.reviewSpan||4,4,8)}</label>${submit('Update review interval')}
+    <h3>Block comparison</h3>${blockReview()}<label>Weeks per review${number('span',reviewWeeks(),4,8)}</label>${submit('Update review interval')}
     <h3 class="spaced">Three vs six days</h3><p>${splitComparison()}</p>${btn('compare-splits','Compare splits by exercise','secondary wide')}
     <h3>Progress by movement</h3><p>Heaviest rep-adjusted set over up to 12 logs. Score uses weight × (1 + reps ÷ 30), capped at 15 reps. Comparing progress cannot prove which exercise caused it.</p>
     ${list.filter(x=>x.latest).map(x=>`<details class="checklist"><summary>${esc(x.e.name)} · ${x.change==null?'First entry':x.change+'%'}${x.falling?' ↓':x.flat?' · flat':''}</summary>

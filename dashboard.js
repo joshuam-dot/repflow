@@ -13,7 +13,7 @@ function widgetStrip(){
     const values=[d.sleep!=null?d.sleep+' h':'Check in',prefs.walkSteps?.[date]??'—',mealTotal(d.items,'protein')+' g',stats.count+' sessions',stats.streak+' wk',deficitList().length+' groups'];
     body='<div class="feature-grid">'+rfWidgets.map(([a,t],i)=>widgets.includes(i)?btn(a,'<span>'+t+'<b>'+esc(values[i])+'</b></span>','toolbtn rf-widget'):'').join('')+'</div>';
   }
-  const tip=fatigueSummary(),span=+prefs.reviewSpan||4;
+  const tip=fatigueSummary(),span=reviewWeeks();
   if(tip)body+=btn('training-review',esc(tip),'secondary wide');
   else if(week()%span===0&&state.history.some(r=>r.split===split()&&r.week===week()))body+=btn('training-review','Block review · week '+week(),'secondary wide');
   return body;
@@ -100,6 +100,7 @@ function localQuestion(raw,movements){
   else if(/protein|r\s*\d+|cheap|budget/.test(q))answer=proteinValue(Math.min(99999,Number(q.match(/r\s*(\d+)/)?.[1])||100));
   else if(/\beat\b|pantry|meal|hungry/.test(q))answer=stockIdeas()+btn('meal-auto','Plan meals','secondary wide');
   else if(/three|six|split|3.day|6.day/.test(q))answer='<p>'+splitComparison()+'</p>'+btn('compare-splits','Compare splits by exercise','secondary wide');
+  else if(/\bblocks?\b/.test(q))answer=blockReview();
   else if(/next month|focus|weak/.test(q)){
     answer='<p>'+esc(fatigueSummary()||'Review these gaps against your own targets.')+'</p>'+deficitList().map(x=>'<p>'+x.n+' · short by '+(x.goal-x.sets)+' sets</p>').join('')+blockReview();
   }else if(/access|replace|swap/.test(q)){

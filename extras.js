@@ -18,6 +18,7 @@ const toolAliases={
   'verify-json':'test check backup workout file',
   'compare-days':'recovery compare lifting training days sleep energy steps soreness',
   'compare-splits':'compare split programs three six 3 6 day days performance progress exercises',
+  'compare-blocks':'compare blocks review weeks performance volume working sets exercises',
   'past-accessories':'retired accessory return bring back restore once recurring',
   'upcoming-accessories':'new upcoming accessory starting weight load scheduled future next week recurring reschedule postpone defer change start',
   'compare-sets':'compare same weight sets reps history previous matches',
