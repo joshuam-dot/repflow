@@ -193,6 +193,7 @@ function recoveryCalendar(selected=dateKey()){
       <p>${mean('sleep')??'—'} h average across ${recorded.filter(x=>Number.isFinite(x.sleep)).length} nights<br>
       ${mean('steps')==null?'—':Math.round(mean('steps')).toLocaleString('en-GB')} steps per recorded day · ${recorded.filter(x=>Number.isFinite(x.steps)).length} days</p>
       <p class="hint">Includes saved lifts from all plans. Skipped, failed and drop sets don’t count. Today’s readings may be partial.</p></div>
+    ${btn('compare-days','Compare training days','secondary wide')}
     ${btn('sleep-report','Weekly recovery','secondary wide')}${btn('health-import','Update Samsung readings','secondary wide')}`);
   const controls=[...dialog.querySelectorAll('.recovery-cell')];
   function pick(d,scroll){
@@ -224,6 +225,99 @@ function recoveryCalendar(selected=dateKey()){
   $('[data-action=recovery-today]').onclick=()=>recoveryCalendar(today);
   pick(selected,false);
 }
+// Check-in sleep is filed by wake date. Use calendar days, including across
+// clock changes, and leave today's unfinished workout and steps out.
+function recoveryDayPairs(count,end=dateKey()){
+  const rows=new Map();
+  for(let offset=1;offset<=count;offset++){
+    const date=shiftDate(end,-offset),next=shiftDate(date,1),diary=foodDay(next);
+    rows.set(date,{date,next,sets:0,timed:0,steps:prefs.walkSteps?.[date],
+      sleep:Number.isFinite(diary.sleep)?Math.round(diary.sleep*60):null,energy:diary.energy,sore:diary.sore});
+  }
+  for(const r of allTraining()){
+    const row=rows.get(dayOf(r));
+    if(row)row.sets+=successfulSets(r);
+  }
+  for(const e of state.timedExercises||[])for(const r of e.log){
+    const row=rows.get(dayOf(r));
+    if(row&&r.seconds>0)row.timed++;
+  }
+  return [...rows.values()];
+}
+function dayMetricText(key,n){
+  if(!Number.isFinite(n))return '—';
+  if(key==='sleep')return Math.floor(n/60)+'h '+n%60+'m';
+  if(key==='steps')return n.toLocaleString('en-GB');
+  return n+'/4';
+}
+function dayComparisonCard(key,title,groups){
+  const stats=groups.map(days=>{
+    const values=days.map(x=>x[key]).filter(Number.isFinite);
+    const mean=values.length?values.reduce((a,b)=>a+b,0)/values.length:null;
+    const value=mean==null?null:['steps','sleep'].includes(key)?Math.round(mean):round(mean);
+    return {count:values.length,total:days.length,value};
+  });
+  const max=Math.max(1,...stats.map(x=>x.value||0));
+  const lines=stats.map(({count,total,value},j)=>`<div class="day-mean">
+    <span>${j?'No sets logged':'Sets logged'}</span><b>${dayMetricText(key,value)}</b>
+    <progress class="${count?'':'no-reading'}" aria-hidden="true" max="${max}" value="${value??0}"></progress><small>${total?count+' of '+total+' days':'No days'}</small>
+  </div>`).join('');
+  let change='';
+  if(stats.every(s=>s.count>=3)){
+    const diff=round(stats[0].value-stats[1].value);
+    const amount=Math.abs(diff).toLocaleString('en-GB');
+    const plural=Math.abs(diff)===1?'':'s';
+    if(!diff)change='Same average in both groups';
+    else if(key==='steps')change=amount+(diff>0?' more':' fewer')+' step'+plural+' on days with sets';
+    else if(key==='sleep')change=amount+' min '+(diff>0?'more':'less')+' sleep after days with sets';
+    else change=amount+' point'+plural+(diff>0?' higher':' lower')+' after days with sets';
+  }
+  return '<section class="day-metric" data-metric="'+key+'"><h3>'+title+'</h3>'+lines+
+    (change?'<p>'+change+'</p>':'')+'</section>';
+}
+function compareTrainingDays(){
+  modal('Compare training days',`
+    <div class="compare-span" role="group" aria-label="Days before today">
+      ${[14,28,56,90].map(n=>btn('compare-span:'+n,n+'d','toolbtn',n+' days')).join('')}
+    </div>
+    <p id="day-range" aria-live="polite"></p>
+    <label class="checkbox"><input id="count-timed" type="checkbox" checked>Count timed exercises as sets</label>
+    <p class="hint">Daily averages across all plans through yesterday. Days without logged sets may include other activity or unlogged training.</p>
+    <div id="day-averages"></div>
+    <p class="hint">Each average uses recorded days only. Differences appear with at least three readings per group. These patterns cannot tell you what caused a change.</p>
+    <details class="checklist" id="day-records"><summary>Review daily entries</summary>
+      <label>Training date<select id="review-date"></select></label>
+      <div id="day-reading" aria-live="polite"></div>
+    </details>
+    <p class="hint">One completed strength set counts, including accessories. Skips, misses and drop sets are excluded. Sleep and check-in scores use the following date.</p>
+    ${btn('sleep-report','Weekly recovery','secondary wide')+btn('readiness','Daily check-in','secondary wide')+btn('health-import','Samsung Health','secondary wide')}`);
+  const timed=$('#count-timed'),date=$('#review-date'),buttons=[...dialog.querySelectorAll('.compare-span button')];
+  const rows=recoveryDayPairs(90);
+  let span=28;
+  const hasSets=x=>x.sets>0||(timed.checked&&x.timed>0);
+  date.onchange=()=>{
+    const x=rows[date.selectedIndex];
+    $('#day-reading').innerHTML=`<h3>${esc(dayLabel(x.date))}</h3>
+      <p>${x.sets} strength sets · ${x.timed} timed · ${dayMetricText('steps',x.steps)} steps</p>
+      <h3>${esc(dayLabel(x.next))}</h3><p>Sleep ${dayMetricText('sleep',x.sleep)}<br>Energy ${dayMetricText('energy',x.energy)} · Soreness ${dayMetricText('sore',x.sore)}</p>
+      ${btn('view-paired-day','Open training date in calendar','secondary wide')}`;
+    $('#day-reading button').onclick=()=>recoveryCalendar(x.date);
+  };
+  function refresh(){
+    const days=rows.slice(0,span),groups=[days.filter(hasSets),days.filter(x=>!hasSets(x))];
+    for(const b of buttons)b.setAttribute('aria-pressed',String(+b.dataset.action.split(':')[1]===span));
+    $('#day-range').textContent=days.at(-1).date+' – '+days[0].date+' · '+groups[0].length+' of '+span+' days with sets';
+    const metrics=[['steps','Steps that day'],['sleep','Sleep that night'],['energy','Next-day energy'],['sore','Next-day soreness']];
+    $('#day-averages').innerHTML=metrics.map(([key,title])=>days.some(x=>Number.isFinite(x[key]))?dayComparisonCard(key,title,groups):'').join('')||
+      '<p class="tip">No readings in this period. Try a longer range, record a daily check-in or import steps and sleep.</p>';
+    const selected=date.value;
+    date.innerHTML=days.map(x=>'<option value="'+x.date+'" '+(selected===x.date?'selected':'')+'>'+esc(dayLabel(x.date))+' · '+(hasSets(x)?'Sets logged':'No sets logged')+'</option>').join('');
+    date.onchange();
+  }
+  for(const b of buttons)b.onclick=()=>{span=+b.dataset.action.split(':')[1];refresh();};
+  timed.onchange=refresh;
+  refresh();
+}
 function sleepReport(){
   const end=dateKey(),aim=+prefs.sleepAim||8,rows=recoveryRows(),mode=foodDay(end).mode||food.mode;
   const series=Array.from({length:28},(_,i)=>{
@@ -238,6 +332,7 @@ function sleepReport(){
     <p>${nights.length>1?'Typical variation · '+round(Math.sqrt(nights.reduce((s,x)=>s+(x.sleep-mean)**2,0)/nights.length))+' h':'Two nights needed for consistency.'}</p>
     <p>Today · ${Number.isFinite(prefs.walkSteps?.[end])?prefs.walkSteps[end]+(goal?' / '+Number(goal):'')+' steps':'No step count recorded'}</p>
     ${btn('recovery-calendar','Recovery calendar','primary wide')}
+    ${btn('compare-days','Compare training days','secondary wide')}
     <h3 class="spaced">Latest entries</h3><div class="reading-list">${readingDates(end)}</div>
     <p class="hint">Dates include manual entries. ${prefs.healthImported?'Last health import · '+esc(prefs.healthImported)+'. ':''}Samsung readings refresh when you import them.</p>
     ${btn('readiness','Morning check-in','secondary wide')+btn('health-import','Update Samsung readings','secondary wide')}</div>

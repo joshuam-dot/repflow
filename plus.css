@@ -107,3 +107,19 @@ dialog .timed-row{background:var(--bg)}
 #match-report :is(td,th):nth-child(2){width:41%;text-align:right}
 #match-report progress{flex:1;width:0;min-width:8px;height:8px}
 #match-report .chosen{background:var(--bg);font-weight:700}
+.compare-span{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.compare-span button{min-width:0;padding:6px 2px;min-height:44px}
+#dialog .compare-span button[aria-pressed=true]{background:var(--orange);color:var(--bg);font-weight:750;border-color:var(--orange)}
+#day-range{font-size:13px;margin:10px 0}
+.day-metric{background:var(--bg);border-radius:14px;padding:14px;margin:12px 0;font-variant-numeric:tabular-nums}
+.day-mean{display:grid;grid-template-columns:minmax(0,1fr) 76px;gap:3px 8px;align-items:center;margin-top:12px;font-size:13px}
+.day-mean :is(b,small){text-align:right}
+.day-mean small{color:var(--muted);font-size:11px}
+.day-mean progress{width:100%;height:7px}
+.rf-light .day-mean progress,.rf-light .day-mean progress::-webkit-progress-bar{background:#d8dce3}
+.day-mean progress.no-reading{visibility:hidden}
+.day-mean+.day-mean progress::-webkit-progress-value{background:var(--muted)}
+.day-mean+.day-mean progress::-moz-progress-bar{background:var(--muted)}
+.day-metric p{font-size:13px;border-top:1px solid var(--border);padding-top:10px;margin:12px 0 0}
+#day-reading{margin-top:16px}
+#day-reading p{font-size:13px;margin:6px 0 13px}

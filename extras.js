@@ -11,6 +11,7 @@ function toolSections(){
     ['Your progress',[['growth','target','Muscle dashboard'],['journey','trophy','My journey'],['history-search','history','Search & notebook'],['check-data','circle-check','Data checks']]]];
 }
 const toolAliases={
+  'compare-days':'recovery compare lifting training days sleep energy steps soreness',
   'past-accessories':'retired accessory return bring back restore once recurring',
   'compare-sets':'compare same weight sets reps history previous matches',
   'gym-desk':'measure rest tracking finish time partner swipe notifications',
