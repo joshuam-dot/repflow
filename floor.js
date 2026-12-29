@@ -55,21 +55,31 @@ function gymDesk(){
 
 }
 function blockedNow(){
-  const list=session(),rows=[];
+  const list=session(),rows=[],where=clockId();
   list.forEach((e,i)=>{
     if(draftSets(state,e,week()).length||records(state,e.id,week()).current)return;
-    const g=gymProfile(),preferred=prefs.swapMemory?.[(prefs.gym||'default')+'-'+e.slot],kit=g?.kit||equipment;
-    const alts=(e.choices||[]).map((name,j)=>({name,j})).filter(x=>x.name!==e.name&&kit.includes(g?.types?.[x.name]||equipmentType(x.name))).sort((a,b)=>Number(b.j===preferred)-Number(a.j===preferred));
+    const g=gymProfile(),preferred=prefs.rememberSwaps&&prefs.swapMemory?.[(prefs.gym||'default')+'-'+e.slot],kit=g?.kit||equipment;
+    const alts=(e.choices||[]).map((name,j)=>({name,j})).filter(x=>x.name!==e.name&&!variationPaused(e,x.j)&&kit.includes(g?.types?.[x.name]||equipmentType(x.name))).sort((a,b)=>Number(b.j===preferred)-Number(a.j===preferred));
     rows.push({i,e,alts});
   });
   modal('Busy stations','<p>Tick unavailable lifts. Your preferred available alternative is selected first. Changes apply to this workout only. Started lifts stay untouched.</p>'+rows.map(({e,i,alts})=>'<div class="plan-item"><label class="checkbox"><input type="checkbox" name="busy" value="'+i+'">'+esc(e.name)+'</label><select aria-label="Replacement" name="swap'+i+'">'+alts.map(x=>'<option value="'+x.j+'">'+esc(x.name)+'</option>').join('')+'<option value="">Move to end</option></select></div>').join('')+submit('Apply today'),f=>{
-    const before=structuredClone(state),later=new Set(prefs.later?.[clockId()]||[]);
-    for(const i of f.getAll('busy')){
+    const selected=f.getAll('busy');
+    if(!selected.length){dialog.close();return;}
+    if(where!==clockId()||$('#rf-conflict')||!currentStorage([key,coachKey])||selected.some(i=>{
+      const e=list[i],choice=f.get('swap'+i);
+      return !e||session()[i]?.id!==e.id||draftSets(state,e,week()).length||records(state,e.id,week()).current||
+        (choice!==''&&(!rows.find(r=>r.i===+i)?.alts.some(x=>x.j===+choice)||variationPaused(e,+choice)));
+    }))return $('#error').textContent='Workout changed. Reopen busy stations to check available lifts.';
+    const before=structuredClone(state),restore=swapUndo(),later=new Set(prefs.later?.[clockId()]||[]);
+    for(const i of selected){
       const e=list[i],choice=f.get('swap'+i);
       if(choice==='')later.add(e.id);
-      else{(state.swaps??={})[e.slot+'@'+week()]=+choice;(prefs.swapMemory??={})[(prefs.gym||'default')+'-'+e.slot]=+choice;}
+      else{
+        (state.swaps??={})[e.slot+'@'+week()]=+choice;
+        if(prefs.rememberSwaps)(prefs.swapMemory??={})[(prefs.gym||'default')+'-'+e.slot]=+choice;
+      }
     }
-    (prefs.later??={})[clockId()]=[...later];storePrefs();save('Workout updated',before);
+    (prefs.later??={})[clockId()]=[...later];storePrefs();save('Workout updated',before,restore);
   });
 }
 function liftConfig(i){

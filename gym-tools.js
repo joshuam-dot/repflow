@@ -101,27 +101,47 @@ function exerciseTools(e,live=false) {
     ${free?btn('swap:'+index,icon('repeat-2',15)+'Swap','toolbtn','Swap exercise'):''}
   </div>`;
 }
-function showSwap(e,index) {
+function swapUndo(){
+  const memory=structuredClone(prefs.swapMemory),later=structuredClone(prefs.later);
+  return ()=>{
+    if(memory===undefined)delete prefs.swapMemory;else prefs.swapMemory=memory;
+    if(later===undefined)delete prefs.later;else prefs.later=later;
+    storePrefs();
+  };
+}
+function showSwap(e) {
   if(!e.choices || draftSets(state,e,week()).length || records(state,e.id,week()).current) return;
-  const live=!!$('#live-kg');
+  const live=!!$('#live-kg'),where=clockId(),paused=e.choices.some((_,j)=>variationPaused(e,j));
   const sheet=helper('Swap exercise',`
     <p>${esc(e.name)} · Week ${week()}</p>
     ${swapOptions(e)}
     <label class="checkbox"><input type="checkbox" id="permanent"> Keep this change in future weeks</label>
-    <p class="hint">Each exercise has its own targets. Set your starting weight the first time you use it. Unlogged input for this lift will be cleared.</p>`);
+    <p class="hint">Each exercise has its own targets. Set your starting weight the first time you use it. Unlogged input for this lift will be cleared.</p>
+    ${paused?(live?'<p>Manage pauses in More → Paused exercises.</p>':btn('review-swaps','Review paused exercises','secondary wide')):''}
+    <p role="alert"></p>`);
+  if(paused&&!live)sheet.querySelector('[data-action=review-swaps]').onclick=()=>{sheet.close();managePauses()};
   e.choices.forEach((name,j)=>{
-    sheet.querySelector('[data-action="pick-swap:'+j+'"]').onclick=()=>{
+    sheet.querySelector('[data-action="pick-swap:'+j+'"]').onclick=event=>{
+      event.stopPropagation();
+      if(!sheet.open||$('#privacy-screen'))return;
+      const error=sheet.querySelector('[role=alert]');
+      if(where!==clockId()||!session().some(x=>x.id===e.id)||records(state,e.id,week()).current||draftSets(state,e,week()).length||
+        $('#rf-conflict')||!currentStorage([key,coachKey]))return error.textContent='Workout changed. Close this tool and check your lifts.';
+      if(variationPaused(e,j))return error.textContent='This variation is paused.';
+      const before=structuredClone(state),restore=swapUndo(),slotKey=e.slot+'@'+week();
+      if(sheet.querySelector('#permanent').checked){
+        state.choices[slotKey]=j;
+        if(state.swaps)delete state.swaps[slotKey];
+      } else if(j===e.usual){
+        if(state.swaps)delete state.swaps[slotKey];
+      } else (state.swaps??={})[slotKey]=j;
+      if(state.swaps&&!Object.keys(state.swaps).length)delete state.swaps;
+      const target=session().findIndex(x=>x.id===e.slot+'-'+j);
+      if(target<0){state=before;return error.textContent='This variation is unavailable for this workout.';}
       if(prefs.rememberSwaps){(prefs.swapMemory??={})[(prefs.gym||'default')+'-'+e.slot]=j;storePrefs();}
-      const key=e.slot+'@'+week();
-      state.swaps??={};
-      if($('#permanent').checked){
-        state.choices[key]=j;delete state.swaps[key];
-      } else if(j===e.usual) delete state.swaps[key];
-      else state.swaps[key]=j;
-      if(!Object.keys(state.swaps).length) delete state.swaps;
       sheet.close();
-      if(live){persistTraining();render();train(index);}
-      else save('Switched to '+name);
+      if(live){persistTraining();render();train(target);}
+      else save('Switched to '+name,before,restore);
     };
   });
 }

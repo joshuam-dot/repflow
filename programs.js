@@ -283,6 +283,11 @@ function reviseLift(e){
   };
   weeks.oninput();
 }
+function variationPaused(e,j,w=week()){
+  const id=e.slot+'-'+j;
+  const patch=state.revisions?.filter(r=>r.id===id&&r.w<=w).sort((a,b)=>b.w-a.w)[0];
+  return !!patch&&w<patch.w+patch.pause;
+}
 function pauseSchedule(){
   const byLift=new Map(),list=[];
   for(const patch of state.revisions||[]){
@@ -300,17 +305,20 @@ function pauseSchedule(){
     for(const patch of [...changes.values()].sort((a,b)=>b.w-a.w)){
       const end=Math.min(next,patch.w+patch.pause);
       next=patch.w;
-      // Skip pinned results, saved sets and weeks using another variation.
+      // Keep inactive variations reachable even when a different choice is scheduled.
       for(let start=Math.max(week(),patch.w,extra?.from||1);start<end;start++){
         if(state.drafts?.[id+'@'+start]||state.history.some(h=>h.id===id&&h.week===start))continue;
-        const lift=extra||workout(unpaused,d,start).find(e=>e.id===id);
-        if(!lift)continue;
-        list.push({patch,lift,start,end,d});
+        const current=extra||workout(unpaused,d,start).find(e=>!e.from&&e.slot===id.slice(0,5));
+        if(!current)continue;
+        const alternate=current.id!==id;
+        const lift=alternate?{id,slot:current.slot,name:current.choices[+id[6]]}:current;
+        if(!lift.name)continue;
+        list.push({patch,lift,start,end,d,alternate});
         break;
       }
     }
   }
-  return list.sort((a,b)=>a.start-b.start||a.d-b.d);
+  return list.sort((a,b)=>Number(a.alternate)-Number(b.alternate)||a.start-b.start||a.d-b.d);
 }
 function pausedLifts(){
   const n=pauseSchedule().length;
@@ -318,10 +326,10 @@ function pausedLifts(){
 }
 function managePauses(){
   const list=pauseSchedule(),where=clockId();
-  const cards=list.map(({patch,lift,start,end,d},i)=>{
+  const cards=list.map(({patch,lift,start,end,d,alternate},i)=>{
     const current=start===week(),previous=list[i-1];
-    const newSection=!previous||(previous.start===week())!==current;
-    const heading=current?'Paused now':'Scheduled pauses';
+    const newSection=!previous||previous.alternate!==alternate||(!alternate&&(previous.start===week())!==current);
+    const heading=alternate?'Other paused variations':current?'Paused now':'Scheduled pauses';
     const range=start===end-1?'Week '+start:'Weeks '+start+'–'+(end-1);
     const returns=session(d,end).some(e=>e.id===patch.id);
     const after=lift.until===end?'Exercise ends before week '+end:returns?'Back in week '+end:'Pause ends before week '+end+' · off schedule then';
@@ -329,21 +337,21 @@ function managePauses(){
     return (newSection?'<h3 class="spaced">'+heading+'</h3>':'')+
       `<div class="plan-item"><small>${esc(liftPlace(lift,start))}</small><h3>${esc(lift.name)}</h3>
       <p><strong>${range}</strong> · ${after}</p>
-      ${replacement?'<p>One-time additions on this day will stay in the workout.</p>':''}
-      ${btn('resume-lift:'+i,current?'Resume this week':'Cancel pause','secondary wide')}</div>`;
+      ${alternate?'<p>Ending this pause leaves your selected variation in place.</p>':replacement?'<p>One-time additions on this day will stay in the workout.</p>':''}
+      ${btn('resume-lift:'+i,current?(alternate?'End pause':'Resume this week'):'Cancel pause','secondary wide')}</div>`;
   }).join('');
   modal('Paused exercises',`<p>${split()}-day program · Week ${week()}</p>`+
     (cards?'<p>Logged results, saved sets and later plan changes stay in place.</p>'+cards:'<p>No current or upcoming exercise pauses. Open an exercise’s schedule to pause it.</p>')+
     btn('week-preview','Preview next week','secondary wide'));
   const form=dialog.querySelector('form');
-  list.forEach(({patch,start},i)=>form.querySelector('[data-action="resume-lift:'+i+'"]').onclick=event=>{
+  list.forEach(({patch,start,alternate},i)=>form.querySelector('[data-action="resume-lift:'+i+'"]').onclick=event=>{
     event.stopPropagation();
     if(!dialog.open||!form.isConnected||$('#privacy-screen'))return;
     if(where!==clockId()||!state.revisions?.includes(patch)||$('#rf-conflict')||!currentStorage([key,coachKey]))
       return $('#error').textContent='The plan changed. Reopen pauses to check the latest schedule.';
     const before=structuredClone(state);
     patch.pause=Math.max(0,week()-patch.w);
-    save(start===week()?'Exercise resumed':'Pause cancelled',before);
+    save(start===week()?(alternate?'Variation available':'Exercise resumed'):'Pause cancelled',before);
   });
 }
 function accessorySettings(source,id){

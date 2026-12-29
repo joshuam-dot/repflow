@@ -389,6 +389,7 @@ function logDialog(e,shortcut='') {
   });
 }
 function options(e, i) {
+  const where=clockId();
   const r = records(state,e.id,week());
   const next=r.current?followingWeek(e):null;
   const target=r.current?null:targetFor(e,r.previous);
@@ -402,11 +403,20 @@ function options(e, i) {
     ${r.previous?`<p>Week ${r.previous.week} · ${summary(r.previous)}</p>`:''}
     ${next?`<p class="tip follow-week">${esc(next.text)}${next.why?'<br>'+esc(next.why):''}</p>`:target?`<p class="tip">Target · ${target.manual?'Review load':esc(targetText(e,target))}<br>${esc(target.why||'')}</p>`:''}
     ${!e.from ? btn('add:'+i,icon('plus')+'Add accessory to this exercise','secondary wide') : btn('remove:'+i,icon('trash-2')+'Retire accessory','danger wide')}
-    ${canSwap?`<label>Default variation<select name="choice" ${r.current?'disabled':''}>${e.choices.map((n,j)=>`<option value="${j}" ${j===e.usual?'selected':''}>${n}</option>`).join('')}</select></label>${r.current?'<p class="hint">This lift is logged. Change variations in a new week.</p>':''}`:''}
+    ${canSwap?`<label>Default variation<select name="choice" ${r.current?'disabled':''}>${e.choices.map((n,j)=>{
+      const paused=variationPaused(e,j);
+      return `<option value="${j}" ${j===e.usual?'selected':''} ${paused&&j!==e.usual?'disabled':''}>${esc(n)}${paused?' · Paused':''}</option>`;
+    }).join('')}</select></label>${r.current?'<p class="hint">This lift is logged. Change variations in a new week.</p>':''}`:''}
     ${e.from?`<p class="tip">${e.until===e.from+1?'One workout':'Weekly'} · ${nameOfDay(day())} · since week ${e.from}. ${state.links?.[e.id]?'Progression shared across days.':'Targets use this accessory’s own working sets.'}</p>`:""}${coachFields(e)}
     ${planStepFields(e.step)}
     <p class="hint">Use the smallest increase available for this lift. Each variation keeps separate targets.</p>${submit('Save settings')}
   `,data=>{
+    if(where!==clockId()||!session().some(x=>x.id===e.id)||$('#rf-conflict')||!currentStorage([key,coachKey]))return $('#error').textContent='Workout changed. Reopen your exercise.';
+    if(data.has('choice')&&+data.get('choice')!==e.usual){
+      const j=+data.get('choice');
+      if(!e.choices?.[j]||variationPaused(e,j)||draftSets(state,e,week()).length||records(state,e.id,week()).current)
+        return $('#error').textContent='That variation is unavailable this week. Check paused exercises or saved sets.';
+    }
     if(!saveCoachFields(e,data)) return;
     const {step}=planWeights(data);
     if(step!==e.step){
@@ -756,7 +766,7 @@ document.addEventListener('click',event=>{
     case 'session-clock': return showSessionClock();
     case 'plates': return showPlates(e);
     case 'demo': return showDemo(e);
-    case 'swap': return showSwap(e,i);
+    case 'swap': return showSwap(e);
     case 'helper-close': return $('#helper').close();
     case 'recap': return recap();
     case 'chart': filter=e.id; page='progress'; dialog.close();render();return window.scrollTo(0,0);

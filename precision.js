@@ -289,14 +289,35 @@ function liveShortcuts(e,n,saved,target,previous){
   if(n)offer('repeat-set','Copy today’s set '+n,saved[n-1][0],saved[n-1][1],state.pendingMethods?.[detailId(e)]?.[n-1]);
 }
 function shortRotation(i){
-  const e=session()[i],w=week()+1;
-  modal('Review rotation','<p>Use a variation from week '+w+' and automatically return to your usual exercise. Each variation keeps its own history.</p><label>Variation<select name="variation">'+e.choices.map((x,j)=>x===e.name?'':'<option value="'+j+'">'+esc(x)+'</option>').join('')+'</select></label><label>Weeks'+number('duration',2,1,6)+'</label>'+submit('Approve rotation'),f=>{
+  const e=session()[i],w=week()+1,where=clockId();
+  function checkRotation(f){
+    const j=+f.get('variation'),count=+f.get('duration');
+    if(!e.choices[j]||!Number.isInteger(count)||count<1||count>6)return 'Choose a variation and 1 to 6 whole weeks.';
+    for(let n=w;n<w+count;n++){
+      const k=e.slot+'@'+n,lift=session(day(),n).find(x=>x.slot===e.slot&&!x.from);
+      if(!lift||variationPaused(e,j,n))return 'Week '+n+' · '+(!lift?'The scheduled exercise':e.choices[j])+' is paused. Review pauses or shorten the rotation.';
+      if(state.swaps?.[k]!=null||state.choices[k]!=null||draftSets(state,lift,n).length||records(state,lift.id,n).current)
+        return 'Week '+n+' already has a choice or saved sets. Review that week first.';
+    }
+    return '';
+  }
+  modal('Review rotation','<p>Use a variation from week '+w+' and automatically return to your usual exercise. Each variation keeps its own history.</p><label>Variation<select name="variation">'+e.choices.map((x,j)=>x===e.name?'':'<option value="'+j+'">'+esc(x)+'</option>').join('')+'</select></label><label>Weeks'+number('duration',2,1,6)+'</label><p id="rotation-preview" role="status"></p>'+submit('Approve rotation')+pausedLifts(),f=>{
+    if(where!==clockId()||$('#rf-conflict')||!currentStorage([key,coachKey]))return $('#error').textContent='Workout changed. Reopen the rotation.';
+    const issue=checkRotation(f);
+    if(issue)return $('#rotation-preview').textContent=issue;
     const keys=Array.from({length:+f.get('duration')},(_,n)=>e.slot+'@'+(w+n));
-    if(keys.some((k,n)=>state.swaps?.[k]!=null||state.choices[k]!=null||session(day(),w+n).some(x=>x.slot===e.slot&&!x.from&&(draftSets(state,x,w+n).length||records(state,x.id,w+n).current))))return $('#error').textContent='An upcoming week already has a choice or log. Review that week first.';
     const before=structuredClone(state);
     for(const k of keys)(state.swaps??={})[k]=+f.get('variation');
     save('Rotation scheduled from week '+w,before);
   });
+  const form=dialog.querySelector('form');
+  form.oninput=()=>{
+    const f=new FormData(form),issue=checkRotation(f),end=w+Number(f.get('duration'));
+    const after=session(day(),end).find(x=>x.slot===e.slot&&!x.from);
+    $('#rotation-preview').textContent=issue||'Through week '+(end-1)+' · Week '+end+': '+(after?.name||'Paused');
+    form.querySelector('[type=submit]').disabled=!!issue;
+  };
+  form.oninput();
 }
 // Use the original set positions. Removing skips or drops would shift later
 // sets and turn an unrelated effort into a match.

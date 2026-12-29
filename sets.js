@@ -237,9 +237,12 @@ function swapOptions(e) {
   const choices=e.choices.map((name,j)=>({name,j,type:g?.types?.[name]||equipmentType(name)})).sort((a,b)=>Number(kit.includes(b.type))-Number(kit.includes(a.type)));
   const preferred=prefs.rememberSwaps&&prefs.swapMemory?.[(prefs.gym||'default')+'-'+e.slot];
   if(Number.isInteger(preferred))choices.sort((a,b)=>Number(b.j===preferred&&kit.includes(b.type))-Number(a.j===preferred&&kit.includes(a.type)));
-  const match=choices.find(x=>kit.includes(x.type)&&x.name!==e.name);
+  const match=choices.find(x=>kit.includes(x.type)&&x.name!==e.name&&!variationPaused(e,x.j));
   return `<p class="hint">${muscles[e.muscle]} · ${esc(g?.name||'All equipment')} · ${match?'Suggested alternative · '+esc(match.name):'No listed alternative matches this equipment. Try your exercise library.'}</p>`+
-    choices.map(({name,j,type})=>btn('pick-swap:'+j,(preferred===j?'★ ':'')+esc(name)+(name===e.name?icon('check'):'')+' · '+esc(type)+(kit.includes(type)?'':' (unavailable)'),'secondary wide',name,name===e.name)).join('');
+    choices.map(({name,j,type})=>{
+      const paused=variationPaused(e,j);
+      return btn('pick-swap:'+j,(preferred===j&&!paused?'★ ':'')+esc(name)+(name===e.name?icon('check'):'')+' · '+(paused?'Paused':esc(type)+(kit.includes(type)?'':' (unavailable)')),'secondary wide',name+(paused?' · Paused':''),paused||name===e.name);
+    }).join('');
 }
 function warmCheck(e,kg,index) {
   const k=detailId(e)+'-'+kg+'-'+index;
