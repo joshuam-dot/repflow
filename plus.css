@@ -49,6 +49,15 @@
 .switch-row.current,.switch-row:focus-visible{border-color:var(--orange)}
 .switch-row.current small{color:var(--orange);font-weight:650}
 .switch-warning:not(:empty){position:sticky;top:0;padding:12px;background:var(--panel);border:1px solid var(--orange);border-radius:9px;margin-bottom:12px}
+#helper #plate-output{background:var(--bg);color:var(--white);border:1px solid var(--border)}
+#plate-output .row{flex-wrap:wrap;gap:4px 10px}
+#plate-output .textbutton{min-height:44px}
+#plate-output .hint{margin:0 0 8px}
+.rf-light .plate-options span{background:var(--panel);color:var(--muted);border-color:var(--border)}
+.rf-light .plate-options input:checked+span{background:var(--warm);border-color:var(--orange);color:var(--orange)}
+.rf-light .plate-options input:focus-visible+span{outline:2px solid var(--orange)}
+#ramp .target strong{flex:1;min-width:0;overflow-wrap:anywhere}
+#ramp .target label{flex:none}
 #dialog .plan-item label.checkbox{align-items:center}
 #dialog .checklist summary{overflow-wrap:anywhere}
 .rf-light #dialog.floor-mode .stepper :is(button,input){color:#17191e}

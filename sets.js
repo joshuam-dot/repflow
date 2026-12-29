@@ -202,9 +202,9 @@ function updateMethods(r,data) {
   });
   if(!r.methods.some(Boolean))delete r.methods;
 }
-function plateChange(from,bar,sizes,to) {
+function plateChange(from,bar,sizes,to,stock=prefs.plateCounts) {
   if(from===''||!Number.isFinite(+from)||+from>2000)return '';
-  const prev=boundedPlates(+from,bar,sizes,prefs.plateCounts);
+  const prev=boundedPlates(+from,bar,sizes,stock);
   if(prev?.length!==1||prev[0].kg!==+from)return '<p>Check the starting load against your bar and plates.</p>';
   const a=prev[0].plates;let i=0;
   while(i<a.length&&a[i]===to[i])i++;

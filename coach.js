@@ -122,16 +122,17 @@ function exerciseHint(e) {
     (prefs.notes[e.id]?`<div class="lift-note">${esc(prefs.notes[e.id])}</div>`:'');
 }
 function warmup(e) {
-  const r=records(state,e.id,week());
-  if(loadRule(e,week()).mode==='assisted')return helper('Warm-up','<p>Percentage warm-ups are disabled for assistance. A smaller counterweight increases the effort.</p>');
-  const entered=$('#live-kg')?.value || $('#same input')?.value;
-  const kg=entered?inputLoad(+entered): r.current?.weights[0] || targetFor(e,r.previous)?.kg || '';
+  if(assistanceEntry(e))return helper('Warm-up','<p>Percentage warm-ups are disabled for assistance. A smaller counterweight increases the effort.</p>');
+  const context=loadToolContext(e);
   const sheet=helper('Warm-up · '+e.name,`
-    <label>Working weight (kg)${number('working',kg,0,2000,.01,'id="working"')}</label>
+    ${context.intro}
+    <label class="tool-label">Working weight${context.pair?' per hand':''} (kg)${number('working','',0,2000,.01,'id="working"')}</label>
     <div id="ramp" aria-live="polite"></div>
     <p class="hint">Optional examples at 40%, 60% and 80%, rounded down to available steps. Adjust for your bar and equipment. Warm-ups stay out of your working sets.</p>
     ${btn('helper-close','Back to exercise','primary wide')}`);
-  const input=sheet.querySelector('input');
+  const input=sheet.querySelector('#working'),picker=sheet.querySelector('#load-source');
+  input.value=context.read();
+  if(picker)picker.oninput=()=>{input.value=context.read();update();};
   function update() {
     const gear=gearFor(e),step=gear?.step||e.step;
     const used=new Set();
@@ -139,7 +140,8 @@ function warmup(e) {
       const kg=gearWeight(gear||{min:0,max:2000,step},+input.value*ratio);
       if(!kg || kg>=+input.value || used.has(kg)) return '';
       used.add(kg);
-      return `<div class="target">${warmCheck(e,kg,used.size)}<strong>${kg} kg × ${[8,5,3][i]} reps</strong></div>`;
+      const entry=context.combined||prefs.pounds?'<small>'+entryLoad(e,kg)+' '+unit()+(context.combined?' combined':context.pair?' per hand':'')+'</small>':'';
+      return `<div class="target">${warmCheck(e,kg,used.size)}<strong>${kg} kg${context.pair?' per hand':''} × ${[8,5,3][i]} reps${entry}</strong></div>`;
     }).join('');
     $('#ramp').innerHTML=input.value && input.checkValidity()?rows||'<p>No lighter load available. Use an easy unloaded variation if appropriate.</p>':'<p>Enter a working weight to see the ramp.</p>';
   }

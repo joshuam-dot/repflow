@@ -151,49 +151,87 @@ function showDemo(e) {
 
 const plateSizes=[25,20,15,10,5,2.5,1.25,1,0.5,0.25];
 const plateKey='repflow.plates.v1';
+// Work with one bar or handle in kg. The workout field can instead be a pair in lb.
+function loadToolContext(e){
+  if(!e)return {intro:'',read:()=>'',field:()=>null};
+  const {current,previous}=records(state,e.id,week()),assisted=assistanceEntry(e);
+  const pair=!assisted&&(!!current?.perHand||[1,2].includes(prefs.pairEntry?.[e.id]));
+  const combined=pair&&pairFactor(e)===2;
+  const active=dialog.open&&dialog.querySelector('#live-kg,#same input');
+  const varying=active&&$('#vary')?.checked;
+  const special=i=>['sides','skip'].includes(dialog.querySelector('[name="method'+i+'"]')?.value);
+  const sets=Array.from({length:e.sets},(_,i)=>i).filter(i=>!special(i));
+  const choose=varying&&!assisted&&sets.length>0;
+  const blocked=assisted||active&&!choose&&(active.disabled||sets.length!==e.sets);
+  const saved=draftSets(state,e,week()),target=targetFor(e,previous);
+  function field(){
+    if(!active||blocked)return null;
+    const input=choose?dialog.querySelector('[name="kg'+$('#load-source')?.value+'"]'):active;
+    return input?.isConnected&&!input.disabled&&!input.closest('[hidden]')?input:null;
+  }
+  function read(){
+    if(blocked)return '';
+    const input=field();
+    if(input?.value)return input.validity.valid?readLoad(e,input.value):'';
+    const i=choose?+$('#load-source').value:active?.id==='live-kg'?saved.length:0;
+    const goal=target?.parts?.[i]??target;
+    return current?.weights[i]??(goal?.manual||goal?.side?'':goal?.kg??'');
+  }
+  const intro=(choose?'<label class="tool-label">Working set<select id="load-source">'+sets.map(i=>'<option value="'+i+'">Set '+(i+1)+'</option>').join('')+'</select></label>':'')+
+    (blocked?'<p class="hint">'+(assisted?'This lift records assistance.':'This entry includes skipped or separate-side sets.')+' Use the calculator separately. No weight will be applied.</p>':'')+
+    (pair&&!blocked?'<p class="hint">Enter kg per hand. '+(combined?'Your workout uses the combined pair in '+unit()+'.':'Your workout uses '+unit()+' per hand.')+'</p>':'');
+  return {intro,read,field,pair,combined,blocked};
+}
 function showPlates(e) {
-  let bar=20,available=[20,15,10,5,2.5,1.25];
-  try {
-    const gear=JSON.parse(localStorage.getItem(plateKey));
-    if(gear && Number.isFinite(gear.bar) && Array.isArray(gear.sizes)){
-      bar=gear.bar; available=gear.sizes;
-    }
-  } catch {}
-  const lifts=e && records(state,e.id,week());
-  const input=dialog.open && ($('#live-kg')||$('#same:not([hidden]) input'));
-  const weight=input?.value?inputLoad(+input.value): lifts?.current?.weights[0] || (e && targetFor(e,lifts.previous)?.kg) || '';
+  const context=loadToolContext(e),{pair,combined}=context;
+  const gear=localList(plateKey,{}),available=Array.isArray(gear.sizes)?gear.sizes:[20,15,10,5,2.5,1.25];
+  const bar=Number.isFinite(gear.bar)?gear.bar:20,handle=Number.isFinite(gear.handle)?gear.handle:'';
+  const saved=e&&!context.blocked?draftSets(state,e,week()):[];
+  const previous=saved.findLast((x,i)=>!['skip','sides'].includes(state.pendingMethods?.[detailId(e)]?.[i]?.kind));
   const sheet=helper('Plate calculator',`
+    ${context.intro}
     <div class="plate-inputs">
-      <label>Total weight (kg)${number('total',weight,0,2000,.01,'placeholder="Target"')}</label>
-      <label>Bar (kg)${number('bar',bar,0,200,.01)}</label>
+      <label>${pair?'Per hand':'Total weight'} (kg)${number('total','',0,2000,.01,'placeholder="Target"')}</label>
+      <label>${pair?'Handle':'Bar'} (kg)${number('bar',pair?handle:bar,0,200,.01,'placeholder="Empty"')}</label>
     </div>
-    <label>Currently loaded (kg)<input id="from-load" type="number" min="0" max="2000" step=".01" inputmode="decimal" value="${e?draftSets(state,e,week()).at(-1)?.[0]??'':''}" placeholder="Optional"></label>
+    ${pair?'<label class="checkbox"><input type="checkbox" id="both-handles" checked '+(combined?'disabled':'')+'> Load two matching handles</label>':''}
+    <label class="tool-label">Currently loaded${pair?' per hand':''} (kg)<input id="from-load" type="number" min="0" max="2000" step=".01" inputmode="decimal" value="${previous?.[0]??''}" placeholder="Optional"></label>
     <div id="plate-output" aria-live="polite"></div>
     <h3>Available plates (kg)</h3>
     <div class="plate-options">${plateSizes.map(kg=>`<label><input type="checkbox" value="${kg}" ${available.includes(kg)?'checked':''}><span>${kg}</span></label>`).join('')}</div>
-    ${inventoryInputs()}<p class="hint">Total includes the bar. Bar and plates are remembered on this device.</p>`);
+    ${inventoryInputs()}<p class="hint">${pair?'Include the empty handle. Two handles share your available plate pairs.':'Total includes the bar.'} Bar, handle and plates are remembered on this device.</p>`);
   const total=sheet.querySelector('[name=total]'),barInput=sheet.querySelector('[name=bar]');
+  total.value=context.read();
+  const picker=sheet.querySelector('#load-source');
+  if(picker)picker.oninput=()=>{total.value=context.read();};
   const output=$('#plate-output');
   function draw(){
-    const sizes=[...sheet.querySelectorAll('input:checked')].map(el=>+el.value);
-    if(!barInput.checkValidity()){output.textContent='Enter the bar weight.';return;}
+    const sizes=[...sheet.querySelectorAll('.plate-options input:checked')].map(el=>+el.value);
+    const both=sheet.querySelector('#both-handles')?.checked;
+    if(!barInput.checkValidity()){output.textContent=pair?'Enter the empty weight of one handle.':'Enter the bar weight.';return;}
     if(!sizes.length){output.textContent='Select at least one plate size.';return;}
-    try { localStorage.setItem(plateKey,JSON.stringify({bar:+barInput.value,sizes})); } catch {}
+    try { localStorage.setItem(plateKey,JSON.stringify({bar:pair?bar:+barInput.value,handle:pair?+barInput.value:handle,sizes})); } catch {}
     if(!total.checkValidity()){output.textContent='Enter the total to see plates per side.';return;}
+    if(!$('#from-load').checkValidity()){output.textContent='Check the currently loaded weight.';return;}
     if(!savePlateCounts(sheet)){output.textContent='Enter 0–99 pairs.';return;}
-    const loads=boundedPlates(+total.value,+barInput.value,sizes,prefs.plateCounts);
-    if(!loads) {output.textContent='Target is lighter than the bar. Check your bar weight.';return;}
+    const stock=both?Object.fromEntries(Object.entries(prefs.plateCounts||{}).map(([kg,n])=>[kg,Math.floor(n/2)])):prefs.plateCounts;
+    const loads=boundedPlates(+total.value,+barInput.value,sizes,stock)?.filter(x=>x.kg<=2000);
+    if(!loads?.length){output.textContent=pair?'Target is lighter than the empty handle.':'Target is lighter than the bar. Check your bar weight.';return;}
+    const input=context.field();
     output.innerHTML=(!loads.some(l=>l.kg===+total.value)?'<p>Exact load unavailable. Nearest totals</p>':'')+loads.map(({kg,plates})=>{
       const counts=[...new Set(plates)].map(n=>[n,plates.filter(x=>x===n).length]);
       return `<div class="plate-load">
-        <div class="row"><strong>${kg} kg total</strong>${input?btn('apply-kg:'+kg,'Use weight','textbutton'):''}</div>
-        <div>${plates.length?'Each side · '+counts.map(([n,count])=>count+' × '+n+' kg').join(' + '):'Bar only'}</div>
-        ${plateChange($("#from-load").value,+barInput.value,sizes,plates)}
+        <div class="row"><strong>${kg} kg ${pair?'per hand':'total'}</strong>${input?btn('apply-kg:'+kg,'Use weight','textbutton'):''}</div>
+        ${both?'<p class="hint">'+(input&&combined&&!prefs.pounds?'Enters ':'')+round(kg*2)+' kg combined · '+plates.length*4+' plates for both handles</p>':''}
+        ${input&&prefs.pounds?'<p class="hint">Enters '+entryLoad(e,kg)+' '+unit()+(combined?' combined':pair?' per hand':'')+'</p>':''}
+        <div>${plates.length?(pair?'Each end per handle':'Each side')+' · '+counts.map(([n,count])=>count+' × '+n+' kg').join(' + '):pair?'Handle only':'Bar only'}</div>
+        ${plateChange($("#from-load").value,+barInput.value,sizes,plates,stock)}
         ${plates.length?`<div class="sleeve" aria-hidden="true">${plates.slice(0,12).map(n=>`<i style="height:${20+Math.min(n,20)*1.7}px;background:${n>=25?'#e35d54':n>=20?'#5f89df':n>=15?'#fbbb36':n>=10?'#439e7a':'#ddd'}"></i>`).join('')}</div>`:''}
       </div>`;
     }).join('');
     output.querySelectorAll('button').forEach(b=>b.onclick=()=>{
-      input.value=displayLoad(+b.dataset.action.split(':')[1]);
+      if(!input||input!==context.field())return;
+      input.value=entryLoad(e,+b.dataset.action.split(':')[1]);
       input.dispatchEvent(new Event('input',{bubbles:true}));sheet.close();
     });
   }
