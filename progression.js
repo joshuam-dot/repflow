@@ -176,7 +176,8 @@ function liveProgress(e,i,saved,target){
   const list=session(),total=list.reduce((n,x)=>n+x.sets,0);
   const done=list.reduce((n,x)=>n+(records(state,x.id,week()).current?x.sets:draftSets(state,x,week()).length),0);
   const last=saved.at(-1),fall=prefs.fatigue&&last&&!['skip','drop'].includes(state.pendingMethods?.[detailId(e)]?.at(-1)?.kind)&&last[1]<(saved.at(-2)?.[1]??target?.reps??e.low);
-  return `<div class="set-status"><span>${done}/${total} sets · ${finishForecast()}</span>${btn('minimal',prefs.focusMode?'Full view':'Focus','textbutton')}</div>
+  const canSwitch=list.some((x,j)=>i!==j&&!records(state,x.id,week()).current);
+  return `<div class="set-status"><span>${done}/${total} sets · ${finishForecast()}</span>${canSwitch?btn('switch-lift','Switch lift','toolbtn'):''}${btn('minimal',prefs.focusMode?'Full view':'Focus','textbutton')}</div>
     ${fall?'<div class="plan-item"><b>Reps dropped</b><div class="analysis-links">'+btn('keep-load','Keep','toolbtn')+btn('longer','+30 s','toolbtn')+btn('ease','Ease one step','toolbtn')+'</div></div>':''}
     ${last?btn('correct-set',saved.length===1?'Edit set 1':'Edit saved sets','textbutton'):''}`;
 }
@@ -197,16 +198,6 @@ function bindLive(e,i,saved){
   };
   if(last)find('correct-set').onclick=()=>correctWorkingSet(e,i,saved,saved.length-1);
   saved.forEach((_,n)=>find('edit-saved:'+n).onclick=()=>correctWorkingSet(e,i,saved,n));
-  if(!prefs.swipe)return;
-  let start;
-  dialog.ontouchstart=ev=>{start=ev.target.closest('input,select,button,textarea')?null:ev.touches[0];};
-  dialog.ontouchend=ev=>{
-    if(!start)return;
-    const end=ev.changedTouches[0],dx=start.clientX-end.clientX;
-    if(Math.abs(dx)<75||Math.abs(start.clientY-end.clientY)>45)return;
-    const order=pendingOrder(),j=order.indexOf(i);
-    if(j>=0&&order.length>1)train(order[(j+(dx>0?1:-1)+order.length)%order.length]);
-  };
 }
 function loadTool(){
   modal('Adjustable weights',`<label>Implement<select name="type"><option>Barbell</option><option>Dumbbell pair</option></select></label>

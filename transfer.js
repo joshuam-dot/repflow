@@ -50,13 +50,19 @@ function rememberForm(id) {
     note.querySelector('button').onclick=()=>{forgetForm();form.reset();$('#vary')?.onchange?.();$('[name=method]')?.onchange?.();note.remove();};
     form.prepend(note);
   }
+  let stored=true;
+  form.addEventListener('reset',()=>stored=true);
   form.addEventListener('input',()=>{
     const all=localList(entryKey,{}),data={};
     for(const el of fields)data[el.name]=el.type==='checkbox'?el.checked:el.value;
     all[id]={time:Date.now(),data,vary:$('#vary')?.checked};
     const entries=Object.entries(all).sort((a,b)=>b[1].time-a[1].time).slice(0,20);
-    try{localStorage.setItem(entryKey,JSON.stringify(Object.fromEntries(entries)));}catch{}
+    try{
+      localStorage.setItem(entryKey,JSON.stringify(Object.fromEntries(entries)));
+      stored=entries.some(([k])=>k===id);
+    }catch{stored=false;}
   });
+  return ()=>stored;
 }
 function forgetForm(){
   const id=dialog.querySelector('form')?.dataset.unsent;

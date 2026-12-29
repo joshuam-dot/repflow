@@ -94,7 +94,9 @@ function straightRest(e){
 }
 function bindMeasuredRest(e,saved){
   const slot=$('#measured-rest'),sample=restSample;
-  if(!sample||sample.saved!==saved||!straightRest(e)||!saved.at(-1)?.[1]||state.pendingMethods?.[detailId(e)]?.[saved.length-1]){
+  // Looking at another lift does not end rest. Saving a set replaces the sample.
+  if(sample&&sample.saved!==saved)return;
+  if(!sample||!straightRest(e)||!saved.at(-1)?.[1]||state.pendingMethods?.[detailId(e)]?.[saved.length-1]){
     restSample=null;return;
   }
   slot.hidden=false;
@@ -122,11 +124,58 @@ function measuredHistory(){
     (rows.length?rows.map(r=>'<h3 class="spaced">'+esc(r.name)+' · W'+r.week+'</h3>'+measuredRestLines(r)).join(''):'<p>No measured rests yet.</p>')+
     btn('gym-desk','Back to gym controls','secondary wide'));
 }
+const liveEntryKey=(e,n)=>'set-'+(pairFactor(e)===2?'pair-':'')+(prefs.pounds?'lb-':'')+detailId(e)+'-'+n;
+function bindLiftSwitch(e,index,entryStored){
+  const active=clockId(),form=dialog.querySelector('form');
+  const jump=(id,sheet)=>{
+    if($('#privacy-screen')||!form.isConnected||!dialog.open)return;
+    if(id===e.id){sheet?.close();return;}
+    const error=message=>{
+      if(sheet)sheet.querySelector('.switch-warning').textContent=message;
+      else $('#error').textContent=message;
+    };
+    const list=session(),j=list.findIndex(x=>x.id===id);
+    if(active!==clockId()||j<0||records(state,id,week()).current||$('#rf-conflict')||!currentStorage([key,coachKey]))
+      return error('Workout changed. Reopen the latest workout to switch lifts.');
+    if(!entryStored())return error('Could not keep your entry on this device. Finish or clear it before switching.');
+    if([...form.elements].some(x=>x.validity?.badInput))return error('Finish entering the current number before switching.');
+    sheet?.close();
+    train(j);
+  };
+  setFloor(index,jump);
+  const control=form.querySelector('[data-action=switch-lift]');
+  // In immersive views two separate sticky rows used to cover the title and Close.
+  if(dialog.matches('.one-hand,.immersive')){
+    const head=dialog.querySelector('.modalhead');
+    head.classList.add('live-head');
+    head.append(form.querySelector('.set-status'));
+  }
+  if(!control)return;
+  control.onclick=()=>{
+    const list=session(),planned=priorityPlan(),later=prefs.later?.[active]||[],drafts=localList(entryKey,{});
+    const order=queueIndices(list).filter(j=>!records(state,list[j].id,week()).current);
+    const choices=order.map(j=>{
+      const x=list[j],saved=draftSets(state,x,week()).length;
+      const current=x.id===e.id,entry=drafts[liveEntryKey(x,saved)];
+      const pending=entry&&Date.now()-entry.time<7*86400000;
+      const tags=[current?'Here':'',saved+'/'+x.sets+' saved',pending?'Draft':'',later.includes(x.id)?'Later':'',
+        state.pairs?.[x.id]?'Superset':prefs.circuits?.[active]?.includes(x.id)?'Circuit':'',!planned.includes(j)?'Outside time plan':''];
+      const info=pending?'Resume unsubmitted set '+(saved+1):nextSetPreview(x);
+      return btn('jump-lift:'+j,'<b>'+esc(x.name)+'</b><small>'+tags.filter(Boolean).join(' · ')+'</small><span>'+esc(info)+'</span>','switch-row'+(current?' current':''));
+    });
+    const sheet=helper('Switch lift',`<p class="hint">${nameOfDay(day())} · Week ${week()} · ${order.length} remaining. Switching keeps your draft and workout order.</p>
+      <div class="switch-warning" role="alert"></div><div class="lift-switcher">${choices.join('')}</div>`);
+    order.forEach(j=>{
+      const button=sheet.querySelector('[data-action="jump-lift:'+j+'"]');
+      if(list[j].id===e.id)button.setAttribute('aria-current','true');
+      button.onclick=()=>jump(list[j].id,sheet);
+    });
+  };
+}
 function train(index) {
   const e=session()[index];
   if(!e || records(state,e.id,week()).current) return recap();
   const previous=profileResult(e,records(state,e.id,week()).previous,week());
-  if(prefs.later?.[clockId()]?.includes(e.id)) {prefs.later[clockId()]=prefs.later[clockId()].filter(id=>id!==e.id);storePrefs();}
   const prescription=targetFor(e,previous);
   const saved=draftSets(state,e,week());
   const n=saved.length;
@@ -148,9 +197,9 @@ function train(index) {
     ${final?rirControl():''}${missChoice()}
     ${final?'<label class="checkbox"><input type="checkbox" name="hold"> Repeat instead of increasing next week</label>':''}
     <div class="live-save">${submit(icon('check',19)+(final?'Save final set':'Save set '+(n+1)))}
-      ${pendingOrder().some(j=>j!==index)?btn('postpone:'+index,icon('skip-forward',16)+'Do later','secondary wide','Move to end · unsaved input will be cleared'):''}</div>
+      ${pendingOrder().some(j=>j!==index)?btn('postpone:'+index,icon('skip-forward',16)+'Do later','secondary wide','Move to the end of this workout'):''}</div>
     ${restSelect(e)}
-    ${pendingOrder().some(j=>j!==index)?'<p class="hint later-hint">Do later keeps saved sets and clears unsaved input.</p>':''}
+    ${pendingOrder().some(j=>j!==index)?'<p class="hint later-hint">Do later moves this lift to the end of today’s queue.</p>':''}
     ${n?`<div class="saved-sets"><div class="row"><h3>Saved sets</h3>${btn('undo-set','Undo last','textbutton')}</div>
     ${saved.map(([w,r],j)=>`<div class="row"><span>Set ${j+1}</span><strong>${esc(liveSetText(e,w,r,loadRule(e,week()).mode==='assisted',state.pendingMethods?.[detailId(e)]?.[j]))}</strong>${btn('edit-saved:'+j,'Edit','textbutton','Edit set '+(j+1))}</div>`).join('')}
     </div>`:''}
@@ -159,6 +208,8 @@ function train(index) {
     const effort=data.get('method')==='sides'?Math.min(+data.get('lr'),+data.get('rr')):+data.get('reps');
     if(!checkReps(e,[+data.get('reps'),+data.get('lr'),+data.get('rr')]))return;
     const finished=storeLiveSet(e,data);if(finished==null)return;
+    // A quick look at a deferred lift must not pull it out of the queue.
+    if(prefs.later?.[clockId()]?.includes(e.id)){prefs.later[clockId()]=prefs.later[clockId()].filter(id=>id!==e.id);storePrefs();}
     rememberMiss(e,data);
     forgetForm();
     if(finished) {if(prefs.strongSets)delete prefs.strongSets[detailId(e)];recordRir(e,data);afterLift(e,false);}
@@ -177,10 +228,12 @@ function train(index) {
     };
     if(prefs.twoPeople&&data.get("method")!=="skip")partnerTurn(e,proceed);else proceed();
   });
-  rememberScreen("train",e);bindMethods(e);rememberForm('set-'+(pairFactor(e)===2?'pair-':'')+(prefs.pounds?'lb-':'')+detailId(e)+'-'+n);liveShortcuts(e,n,saved,target,previous);bindLive(e,index,saved);watchLive(e,index);
+  rememberScreen('train',e);bindMethods(e);
+  const entryStored=rememberForm(liveEntryKey(e,n));
+  liveShortcuts(e,n,saved,target,previous);bindLive(e,index,saved);watchLive(e,index);
   dialog.classList.toggle('one-hand',!!prefs.oneHand);
   dialog.classList.toggle('immersive',!!prefs.full);
-  setFloor(e,index,target);
+  bindLiftSwitch(e,index,entryStored);
   bindMeasuredRest(e,saved);
   $('#auto-rest').onchange=event=>setLiftRest(e,event.target.value);
   for(const button of dialog.querySelectorAll('.stepper button')) {

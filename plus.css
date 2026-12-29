@@ -36,6 +36,19 @@
 #dialog.floor-mode .live-save .primary{min-height:60px;font-size:18px}
 #dialog.floor-mode .live-target{font-size:19px}
 #dialog.floor-mode .modalhead h2{overflow-wrap:anywhere}
+.set-status button{flex:none;min-height:44px}
+.set-status [data-action=switch-lift]{padding:0 9px}
+#dialog .live-head{display:grid;grid-template-columns:minmax(0,1fr) auto;row-gap:4px;margin-bottom:10px;z-index:4}
+#dialog .live-head .set-status{position:static;grid-column:1/-1;padding:0}
+@media(max-height:520px){#dialog .live-head{position:static}}
+.lift-switcher{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.switch-row{display:grid;justify-content:stretch;gap:4px;text-align:left;padding:12px 14px;border-radius:12px;overflow-wrap:anywhere;border:1px solid var(--border);background:var(--panel)}
+.switch-row b{font-size:15px}
+.switch-row small,.switch-row span{font-size:12px;line-height:1.45}
+.switch-row small{color:var(--muted)}
+.switch-row.current,.switch-row:focus-visible{border-color:var(--orange)}
+.switch-row.current small{color:var(--orange);font-weight:650}
+.switch-warning:not(:empty){position:sticky;top:0;padding:12px;background:var(--panel);border:1px solid var(--orange);border-radius:9px;margin-bottom:12px}
 #dialog .plan-item label.checkbox{align-items:center}
 #dialog .checklist summary{overflow-wrap:anywhere}
 .rf-light #dialog.floor-mode .stepper :is(button,input){color:#17191e}

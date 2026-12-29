@@ -114,7 +114,7 @@ function partnerTurn(e,done){
   });
   $('[data-action=pass-turn]').onclick=done;
 }
-function setFloor(e,index,target){
+function setFloor(index,jump){
   if(prefs.floorMode||quickTracking)dialog.classList.add('floor-mode','immersive');
   if(prefs.swipe){
     let start;
@@ -123,8 +123,8 @@ function setFloor(e,index,target){
       if(!start||$('#privacy-screen')||$('#helper'))return;
       const end=ev.changedTouches[0],dx=end.clientX-start.clientX;
       if(Math.abs(dx)<100||Math.abs(end.clientY-start.clientY)>40)return;
-      const order=queueIndices().filter(i=>!records(state,session()[i].id,week()).current);
-      const next=order[order.indexOf(index)+(dx<0?1:-1)];if(next!=null)train(next);
+      const list=session(),order=queueIndices(list).filter(i=>!records(state,list[i].id,week()).current);
+      const next=order[order.indexOf(index)+(dx<0?1:-1)];if(next!=null)jump(list[next].id);
     };
   }
 }

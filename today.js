@@ -1,14 +1,17 @@
 'use strict';
 const homeParts={check:'Daily check-in',rings:'Progress rings',tools:'Workout tools',list:'Exercise checklist',glance:'Morning briefing'};
-function nextSetButton(e,started){
+function nextSetPreview(e){
   const saved=draftSets(state,e,week()),n=saved.length;
   const plan=targetFor(e,records(state,e.id,week()).previous);
   const adjusted=prefs.liveAdjust&&n>0&&prefs.strongSets?.[detailId(e)]?.[n];
   const target=adjusted||plan?.parts?.[n]||plan;
   const method=state.pendingMethods?.[detailId(e)]?.[n-1];
-  const value=target?(target.manual?'Review load before starting':'Target · '+liveSetText(e,target.kg,target.reps,target.assisted,target.side)):
+  return target?(target.manual?'Review load before starting':'Target · '+liveSetText(e,target.kg,target.reps,target.assisted,target.side)):
     n?'Last set · '+liveSetText(e,saved[n-1][0],saved[n-1][1],loadRule(e,week()).mode==='assisted',method):
     'Choose first load · '+range(e)+' reps';
+}
+function nextSetButton(e,started){
+  const n=draftSets(state,e,week()).length,value=nextSetPreview(e);
   return btn('train','<span><small>'+(started?'Resume':'Start workout')+' · Set '+(n+1)+' of '+e.sets+'</small><b>'+esc(e.name)+'</b><span>'+esc(value)+'</span></span>'+icon('play',21),'next-set');
 }
 function homeModules(){
