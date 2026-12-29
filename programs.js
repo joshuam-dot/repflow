@@ -388,6 +388,31 @@ function additionLock(e,unsent){
 function additionDrafts(){
   return Object.entries(localList(entryKey,{})).filter(([key,x])=>/^(log|set)-/.test(key)&&Date.now()-x?.time<7*86400000).map(([key])=>key);
 }
+function startWeekIssue(item,from){
+  const {id,slot}=item,w=item.from,d=+slot[2];
+  if(![week(),week()+1].includes(from)||!Number.isInteger(from)||from>1000000||w>week()+1)
+    return 'Change the start from the week before it begins.';
+  if(item.until)return 'This accessory already has an end week.';
+  if(state.accessories.some(x=>x.id!==id&&x.slot===slot&&accessoryKey(x.name)===accessoryKey(item.name)&&Math.max(from,x.from)<(x.until??Infinity)))
+    return 'An accessory with this name is already scheduled here in week '+from+'.';
+  if(state.revisions?.some(x=>x.id===id&&x.w<=Math.max(w,from)))
+    return 'A pause or prescription is scheduled for this lift.';
+  if(state.pairs?.[id]||prefs.circuits?.[split()+'-'+d+'@'+w]?.includes(id))
+    return 'Remove this lift from its superset or circuit before changing weeks.';
+  if(loadRule(item,w).mode!==loadRule(item,from).mode)
+    return 'The two weeks use different progression rules.';
+  for(const n of [w,from]){
+    const k=detailId(item,n),plan=prefs.returnPlan?.[split()];
+    if(prefs.overrides?.[k]||prefs.rules?.[k]||prefs.weekRest?.[k]||plan?.loads?.[id]?.[n-plan.w]!=null)
+      return 'Week '+n+' has custom targets or rest settings.';
+  }
+  if(from<w){
+    const list=session(d,from);
+    if(state.short?.[split()+'-'+d+'@'+from]||list.length&&list.every(x=>records(state,x.id,from).current))
+      return 'That workout is already finished.';
+  }
+  return '';
+}
 function additionTarget(e,showConversion=false){
   const {current,previous}=records(state,e.id,e.from);
   if(current)return 'Logged · '+summary(current);
@@ -403,19 +428,19 @@ function upcomingAccessories(query=''){
     const d=+item.slot[2],w=item.from,key=d+'@'+w;
     if(!sessions.has(key))sessions.set(key,session(d,w));
     const lifts=sessions.get(key),e=lifts.find(x=>x.id===item.id);
-    const parent=lifts.find(x=>x.slot===item.slot&&!x.from);
-    const attachment=parent?.name??plans[split()][d][+item.slot[4]].name+' (paused)';
+    const parent=x=>x.slot===item.slot&&!x.from;
+    const attachment=lifts.find(parent)?.name??workout({...state,revisions:[]},d,w).find(parent)?.name+' (paused)';
     const lock=e?additionLock(e,unsent):'Paused at start';
     const heading='Week '+w+' · '+nameOfDay(d)+' · '+attachment;
     return {item,e,lock,heading};
   });
-  modal('Upcoming accessories',`<p>${split()}-day plan · Weekly additions starting in week ${week()} or later. Edit a starting weight before the first set.</p>
+  modal('Upcoming accessories',`<p>${split()}-day plan · Weekly additions from week ${week()}. Before the first set, edit your weight or switch between this week and next.</p>
     ${rows.length>4?'<input id="new-lifts-filter" type="search" maxlength="60" placeholder="Filter by lift, day or week" aria-label="Filter by lift, day or week"><p id="new-lifts-empty" hidden>No matching exercises.</p>':''}
     ${rows.map(({item,e,lock,heading},i)=>`<div class="plan-item">
       <small>${esc(heading)}</small>
       <h3>${esc(item.name)}</h3>
       ${e?'<p>'+esc(additionTarget(e))+'</p>':''}
-      ${lock?'<p class="hint">'+lock+' · read only</p>':btn('edit-start:'+i,item.startKg==null?'Set starting weight':'Edit starting weight','secondary wide')}
+      ${lock?'<p class="hint">'+lock+' · read only</p>':btn('edit-start:'+i,'Edit start week & weight','secondary wide')}
     </div>`).join('')||'<p>No new weekly accessories scheduled. Choose this week or next week when you add one.</p>'}
     ${btn('add','Add accessory','secondary wide')}${btn('accessory-lab','Back to accessories','textbutton wide')}`);
   const filter=$('#new-lifts-filter'),cards=dialog.querySelectorAll('.plan-item');
@@ -437,25 +462,36 @@ function upcomingAccessories(query=''){
     if(!row.lock)cards[i].querySelector('button').onclick=()=>editAddition(row,filter?.value);
   });
 }
-function editAddition({item,e,heading},query){
+function editAddition({item,e},query){
   const w=e.from,d=+e.slot[2],assisted=loadRule(e,w).mode==='assisted';
+  const where=clockId(),original=item.startKg,other=w===week()?w+1:week();
+  const issue=startWeekIssue(item,other);
   const basis=assisted?'Enter assistance. Zero means no assistance.':[1,2].includes(prefs.pairEntry?.[e.id])?'Enter the weight per hand.':'Zero means bodyweight.';
-  modal('Starting weight',`<h3>${esc(e.name)}</h3>
-    <p>${esc(heading)}<br>${countText(e)}</p>
+  modal('Accessory start',`<h3>${esc(e.name)}</h3>
+    <p>${countText(e)}</p>
+    ${issue?'<p class="hint">Start fixed at week '+w+' · '+esc(issue)+'</p>':
+      '<label>Repeat weekly from<select name="startWeek">'+[week(),week()+1].map(n=>'<option value="'+n+'" '+(n===w?'selected':'')+'>'+(n===week()?'This week':'Next week')+' · Week '+n+'</option>').join('')+'</select></label>'}
+    <p id="start-place" aria-live="polite"></p>
     ${loadUnitPicker()}${planStart('startKg','Choose at the gym')}
     <p class="hint">${basis} Leave blank to choose at the gym.</p>
     <p class="tip" id="start-preview" aria-live="polite"></p>
-    <p class="hint">This changes the first target only. No sets will be logged.</p>
+    <p class="hint">Keeps your existing lift and settings. No sets will be logged.</p>
     ${submit('Save starting weight')}${btn('back-upcoming','Back to upcoming accessories','textbutton wide')}`,data=>{
       const error=msg=>$('#error').textContent=msg;
       if($('#rf-conflict')||!currentStorage([key,coachKey]))return error('Reopen the latest workout before making changes.');
-      if(item.from!==w||!upcomingAdditions().includes(item)||!session(d,w).some(x=>x.id===item.id)||additionLock(e,additionDrafts()))
+      if(where!==clockId()||item.from!==w||item.startKg!==original||!upcomingAdditions().includes(item)||!session(d,w).some(x=>x.id===item.id)||additionLock(e,additionDrafts()))
         return error('This accessory has changed. Review upcoming accessories again.');
+      const from=data.has('startWeek')?+data.get('startWeek'):w;
+      if(from!==w){
+        const conflict=startWeekIssue(item,from);
+        if(conflict)return error(conflict);
+      }
       const value=data.get('startKg'),kg=value===''?undefined:loadInKg(value,data.get('loadUnit'));
-      if(kg===item.startKg)return upcomingAccessories(query);
+      if(kg===item.startKg&&from===w)return upcomingAccessories(query);
       const before=structuredClone(state);
+      item.from=from;
       if(kg==null)delete item.startKg;else item.startKg=kg;
-      save(kg==null?'Starting weight cleared':'Starting weight updated',before);
+      save(from!==w?'Repeats from week '+from:kg==null?'Starting weight cleared':'Starting weight updated',before);
     });
   const form=dialog.querySelector('form'),fields=form.elements;
   form.querySelector('[data-action=back-upcoming]').onclick=()=>upcomingAccessories(query);
@@ -463,9 +499,12 @@ function editAddition({item,e,heading},query){
   bindPlanUnits();
   function preview(){
     const raw=fields.startKg.value,u=fields.loadUnit.value;
+    const from=fields.startWeek?+fields.startWeek.value:w;
+    $('#start-place').textContent=liftPlace(e,from);
+    form.querySelector('[type=submit]').textContent=from===w?'Save starting weight':'Start in week '+from;
     const startKg=raw===''?undefined:loadInKg(raw,u);
     $('#start-preview').textContent=fields.startKg.validity.valid?
-      additionTarget({...e,startKg},true):'Check the starting weight.';
+      additionTarget({...e,from,startKg},true):'Check the starting weight.';
   }
   form.addEventListener('input',preview);preview();
 }
