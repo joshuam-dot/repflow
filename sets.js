@@ -50,14 +50,23 @@ function bindMethods(e) {
     $('.live-inputs').hidden=side||kind==='skip';
   };
 }
-function storeLiveSet(e,data) {
-  const kind=data.get('method'),k=detailId(e),n=draftSets(state,e,week()).length;
+function readWorkingSet(e,data) {
+  const kind=data.get('method');
   let kg=readLoad(e,+data.get('kg')),reps=+data.get('reps'),method=kind?{kind}:null;
+  if(kind==='skip')kg=0;
+  if(kind==='skip'||kind==='fail')reps=0;
   if(kind==='sides'){
     for(const key of ['left','right','lr','rr'])method[key]=key.length>2?inputLoad(+data.get(key)):+data.get(key);
     kg=Math.min(method.left,method.right);reps=Math.min(method.lr,method.rr);
   }
   if(!checkLoad(e,kind==='sides'?[method.left,method.right]:[kg]))return null;
+  return {kg,reps,method};
+}
+function storeLiveSet(e,data) {
+  const entry=readWorkingSet(e,data);
+  if(!entry)return null;
+  const {kg,reps,method}=entry;
+  const kind=data.get('method'),k=detailId(e),n=draftSets(state,e,week()).length;
   const methods=state.pendingMethods?.[k]||[];
   if(kind==='skip'){(prefs.skipWhy??={})[k+'-'+n]=data.get('skipWhy');storePrefs();}
   methods[n]=method;
@@ -68,6 +77,63 @@ function storeLiveSet(e,data) {
   } else if(methods.some(Boolean)) (state.pendingMethods??={})[k]=methods;
   pulse();
   return finished;
+}
+function correctWorkingSet(e,index,saved,position){
+  const k=detailId(e),assisted=loadRule(e,week()).mode==='assisted';
+  const sheet=helper('Edit saved set',`<p>${esc(e.name)} · ${saved.length} of ${e.sets} saved</p>
+    <label>Choose set<select id="saved-position">${saved.map((_,j)=>`<option value="${j}" ${j===position?'selected':''}>Set ${j+1}</option>`).join('')}</select></label>
+    <form id="correct-working"></form>`);
+  const select=sheet.querySelector('#saved-position'),form=sheet.querySelector('form');
+  function show(){
+    const n=+select.value,[kg,reps]=saved[n],m=state.pendingMethods?.[k]?.[n];
+    const reason=prefs.skipWhy?.[k+'-'+n],skips=['Equipment busy','Short on time','Fatigue','Discomfort','Other'];
+    const methods=[['','Standard'],['amrap','AMRAP'],['drop','Drop set'],['sides','Left and right'],['fail','Failed · 0 reps'],['skip','Skipped']];
+    if(m?.kind==='extra')methods.push(['extra','Extra']);
+    form.innerHTML=`<p class="tip">Recorded · ${esc(liveSetText(e,kg,reps,assisted,m))}</p>
+      <label>Set type<select name="method">${methods.map(([v,t])=>`<option value="${v}" ${m?.kind===v?'selected':''}>${t}</option>`).join('')}</select></label>
+      <label>${assisted?'Assistance':eachLabel(e)} (${unit()})${number('load',entryLoad(e,kg),0,entryLoad(e,2000),.01)}</label>
+      <label>Reps${number('reps',reps,0,999)}</label>
+      <label>Reason<select name="skipWhy">${skips.map(t=>'<option '+(t===reason?'selected':'')+'>'+t+'</option>').join('')}</select></label>
+      ${['left','right'].map((side,j)=>`<div class="fields" data-saved-side><label>${j?'Right':'Left'} (${unit()})${number(side,displayLoad(m?.[side]??kg),0,displayLoad(2000),.01)}</label>
+       <label>Reps${number(j?'rr':'lr',m?.[j?'rr':'lr']??reps,0,999)}</label></div>`).join('')}
+      <p class="hint">Only set ${n+1} will change. Later sets and the rest timer stay in place.</p>
+      <p role="alert"></p>${submit('Save correction')}`;
+    const controls=form.elements,method=controls.namedItem('method');
+    function update(){
+      const side=method.value==='sides',skip=method.value==='skip';
+      for(const [name,hidden] of [['load',side||skip],['reps',side||skip||method.value==='fail'],['skipWhy',!skip]]){
+        controls[name].disabled=hidden;
+        controls[name].closest('label').hidden=hidden;
+      }
+      for(const row of form.querySelectorAll('[data-saved-side]')){
+        row.hidden=!side;
+        row.querySelectorAll('input').forEach(x=>x.disabled=!side);
+      }
+    }
+    method.onchange=update;update();
+    form.onsubmit=ev=>{
+      ev.preventDefault();
+      if(!dialog.open||!sheet.open||$('#privacy-screen'))return;
+      if($('#rf-conflict')||!currentStorage([key,coachKey])||saved!==draftSets(state,e,week()))
+        return form.querySelector('[role=alert]').textContent='Your workout changed. Reopen the latest saved workout before correcting it.';
+      const data=new FormData(form);
+      data.set('kg',data.get('load')??'0');
+      if(!checkReps(e,[+data.get('reps'),+data.get('lr'),+data.get('rr')]))return;
+      const entry=readWorkingSet(e,data);if(!entry)return;
+      const methods=Array.from(saved,(_,i)=>state.pendingMethods?.[k]?.[i]??null);
+      methods[n]=entry.method;
+      saved[n]=[entry.kg,entry.reps];
+      if(methods.some(Boolean))(state.pendingMethods??={})[k]=methods;
+      else if(state.pendingMethods)delete state.pendingMethods[k];
+      if(data.get('method')==='skip')(prefs.skipWhy??={})[k+'-'+n]=data.get('skipWhy');
+      else if(prefs.skipWhy)delete prefs.skipWhy[k+'-'+n];
+      if(reason||data.get('method')==='skip')storePrefs();
+      const scroll=dialog.scrollTop;
+      sheet.close();persistTraining();render();train(index);
+      dialog.scrollTop=scroll;
+    };
+  }
+  select.onchange=show;show();
 }
 function checkLoad(e,weights) {
   const ref=trainingStats(state.history.filter(x=>x.id===e.id&&x.week<=week())).best?.kg||draftSets(state,e,week())[0]?.[0];

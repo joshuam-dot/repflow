@@ -175,7 +175,7 @@ function liveProgress(e,i,saved,target){
   const last=saved.at(-1),fall=prefs.fatigue&&last&&!['skip','drop'].includes(state.pendingMethods?.[detailId(e)]?.at(-1)?.kind)&&last[1]<(saved.at(-2)?.[1]??target?.reps??e.low);
   return `<div class="set-status"><span>${done}/${total} sets · ${finishForecast()}</span>${btn('minimal',prefs.focusMode?'Full view':'Focus','textbutton')}</div>
     ${fall?'<div class="plan-item"><b>Reps dropped</b><div class="analysis-links">'+btn('keep-load','Keep','toolbtn')+btn('longer','+30 s','toolbtn')+btn('ease','Ease one step','toolbtn')+'</div></div>':''}
-    ${last?btn('correct-set','Correct set '+saved.length,'textbutton'):''}`;
+    ${last?btn('correct-set',saved.length===1?'Edit set 1':'Edit saved sets','textbutton'):''}`;
 }
 function bindLive(e,i,saved){
   const find=a=>$('#dialog [data-action="'+a+'"]');
@@ -192,16 +192,8 @@ function bindLive(e,i,saved){
     }
     find(key).closest('.plan-item').remove();
   };
-  if(last)find('correct-set').onclick=()=>{
-    const sheet=helper('Correct last set',`<form><p>Replacing with a standard set</p><label>${eachLabel(e)} ${unit()}${number('load',entryLoad(e,last[0]),0,entryLoad(e,2000),.01)}</label><label>Reps${number('reps',last[1],0,999)}</label>${submit('Correct set')}</form>`);
-    sheet.querySelector('form').onsubmit=event=>{
-      event.preventDefault();const data=new FormData(event.target),kg=readLoad(e,+data.get('load'));
-      if(!checkLoad(e,[kg])||!checkReps(e,[+data.get('reps')]))return;
-      last[0]=kg;last[1]=+data.get('reps');
-      const methods=state.pendingMethods?.[detailId(e)];if(methods)methods[saved.length-1]=null;
-      sheet.close();persistTraining();render();train(i);
-    };
-  };
+  if(last)find('correct-set').onclick=()=>correctWorkingSet(e,i,saved,saved.length-1);
+  saved.forEach((_,n)=>find('edit-saved:'+n).onclick=()=>correctWorkingSet(e,i,saved,n));
   if(!prefs.swipe)return;
   let start;
   dialog.ontouchstart=ev=>{start=ev.target.closest('input,select,button,textarea')?null:ev.touches[0];};

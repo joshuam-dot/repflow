@@ -115,7 +115,7 @@ function train(index) {
     ${restSelect(e)}
     ${pendingOrder().some(j=>j!==index)?'<p class="hint later-hint">Do later keeps saved sets and clears unsaved input.</p>':''}
     ${n?`<div class="saved-sets"><div class="row"><h3>Saved sets</h3>${btn('undo-set','Undo last','textbutton')}</div>
-    ${saved.map(([w,r],j)=>`<div class="row"><span>Set ${j+1}</span><strong>${methodLabel(state.pendingMethods?.[detailId(e)]?.[j])} ${weightText(w)} × ${r} reps</strong></div>`).join('')}
+    ${saved.map(([w,r],j)=>`<div class="row"><span>Set ${j+1}</span><strong>${esc(liveSetText(e,w,r,loadRule(e,week()).mode==='assisted',state.pendingMethods?.[detailId(e)]?.[j]))}</strong>${btn('edit-saved:'+j,'Edit','textbutton','Edit set '+(j+1))}</div>`).join('')}
     </div>`:''}
     ${previous?`<p class="hint">Last time · ${summary(previous)}</p>`:''}
   `,data=>{

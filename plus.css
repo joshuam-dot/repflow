@@ -78,3 +78,9 @@
 :root[data-layout="simple"] .hero:has(.start){height:180px}
 :root[data-layout="simple"] .hero:has(.start) .stats{visibility:hidden}
 .rf-light .next-set svg{color:white}
+.saved-sets .row{gap:9px}
+.saved-sets .row>span{flex:none}
+.saved-sets .row>strong{margin-left:auto;text-align:right;overflow-wrap:anywhere;font-size:13px}
+.saved-sets .textbutton,[data-action=correct-set]{min-height:42px;flex:none}
+#correct-working [role=alert]:empty{display:none}
+#correct-working [role=alert]{color:var(--orange)}

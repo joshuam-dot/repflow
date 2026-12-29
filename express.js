@@ -131,6 +131,11 @@ function installWorkoutGuard(){
     if(!prefs.guardTaps)return;
     const el=ev.target.closest('button');
     if(trackingLift&&el?.dataset.action==='close'&&!confirm('Leave set tracking? Saved sets will stay.')){ev.preventDefault();ev.stopImmediatePropagation();return;}
+    if(el?.type==='submit'&&el.form?.id==='correct-working'){
+      // A deliberate correction can follow a save immediately. Guard the next
+      // tracker tap after the correction sheet closes.
+      last=Date.now();return;
+    }
     if(!el||!(el.dataset.action?.startsWith('hit:')||el.type==='submit'&&trackingLift))return;
     if(Date.now()-last<850){ev.preventDefault();ev.stopImmediatePropagation();return;}last=Date.now();
   };
