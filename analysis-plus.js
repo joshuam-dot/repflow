@@ -2,16 +2,54 @@
 const averageOf=xs=>xs.length?round(xs.reduce((a,b)=>a+b,0)/xs.length):null;
 const msDays=(a,b)=>Math.round((localDay(b)-localDay(a))/86400000);
 const workingScore=(kg,reps)=>kg*(1+Math.min(reps,15)/30);
-const logScore=r=>Math.max(0,...r.weights.map((kg,i)=>r.reps[i]>0&&!r.loadMode?workingScore(kg,r.reps[i]):0));
 function percentChange(a,b){return a>0?round((b/a-1)*100):null;}
+// Work from the original positions. Progression removes drop sets and skips,
+// which would move later weights away from their saved method and set number.
 function recentComparison(e){
-  const rows=recentLoads(e.id,week()+1).filter(r=>sameMachine(e,r)&&!r.loadMode&&logScore(r)>0).slice(-12);
-  const latest=rows.at(-1),prior=rows.at(-2),start=rows[0],last3=rows.slice(-3).map(logScore);
-  const change=prior?percentChange(logScore(start),logScore(latest)):null;
-  const flat=rows.length>=3&&Math.max(...last3)<=Math.min(...last3)*1.015;
-  const falling=last3.length===3&&last3[1]<last3[0]*.99&&last3[2]<last3[1]*.99;
-  const reason=latest&&prefs.misses?.[detailId(latest,latest.week)];
-  return {e,rows,change,latest,prior,start,flat,falling,reason};
+  const today=dateKey(),gym=gymProfile(),machine=prefs.fine?.[e.id]?.setup||'';
+  const assisted=loadRule(e,week()).mode==='assisted',perHand=!assisted&&[1,2].includes(prefs.pairEntry?.[e.id]);
+  const setup=[gym?.name||'No gym label',machine||'No machine label',assisted?'Assisted':perHand?'Per hand':'Standard load'].join(' · ');
+  const excluded={},logs=[],points=[];
+  const omit=reason=>{excluded[reason]=(excluded[reason]||0)+1;};
+  for(const r of state.history){
+    if(r.id!==e.id||r.split!==split()||r.week>week()||!Number.isFinite(new Date(r.time).getTime())||dayOf(r)>today)continue;
+    if(r.name!==e.name||r.muscle!==e.muscle){omit('Different exercise');continue;}
+    if((r.gymId||'')!==(gym?.key||'')||recordedMachine(r)!==machine){omit('Different gym or machine');continue;}
+    if(assisted||r.loadMode||!!r.perHand!==perHand){omit('Assisted or different load type');continue;}
+    logs.push(r);
+    const indices=r.weights.map((_,i)=>i).filter(i=>ordinaryScore(r,i)>0);
+    if(!indices.length){omit('No standard weighted set with reps');continue;}
+    const i=indices.reduce((best,j)=>ordinaryScore(r,j)>ordinaryScore(r,best)?j:best);
+    const weights=indices.map(j=>r.weights[j]),reps=indices.map(j=>r.reps[j]);
+    points.push({r,i,score:ordinaryScore(r,i),peak:Math.max(...weights),max:estimate({weights,reps}),positions:indices.join(',')});
+  }
+  logs.sort((a,b)=>a.week-b.week);points.sort((a,b)=>a.r.week-b.r.week);
+  const recent=points.slice(-12),rows=recent.map(x=>x.r),latest=rows.at(-1),last=logs.at(-1);
+  const change=recent.length>1?percentChange(recent[0].score,recent.at(-1).score):null;
+  const tail=recent.slice(-3),last3=tail.map(x=>x.score);
+  const comparable=tail.length===3&&tail.every(({r,positions},j)=>r===logs.at(j-3)&&!r.hold&&positions===tail[0].positions&&
+    (!j||dayOf(r)>dayOf(tail[j-1].r)));
+  const flat=comparable&&Math.max(...last3)<=Math.min(...last3)*1.015;
+  const falling=comparable&&last3[1]<last3[0]*.99&&last3[2]<last3[1]*.99;
+  const reason=last&&prefs.misses?.[detailId(last,last.week)];
+  return {e,rows,points:recent,logs,change,latest,flat,falling,reason,setup,excluded,comparable,older:points.length-recent.length};
+}
+function trendDetails({points,setup,excluded,comparable,flat,falling,older}){
+  const skipped=Object.entries(excluded).map(([reason,n])=>reason+' · '+n);
+  if(older)skipped.push('Earlier than the latest 12 · '+older);
+  if(!points.length&&!skipped.length)return '';
+  const signal=falling?'Each of the last two scores fell by more than 1%.':flat?'The last three scores are within 1.5%.':
+    comparable?'No repeated decline or flat trend.':'A trend needs three comparable logs on increasing dates, with the same scored set positions and no holds.';
+  const lines=points.map(({r,i,score},j)=>{
+    const delta=j?scoreChange(percentChange(points[j-1].score,score))+' vs previous':'Baseline';
+    return `<div class="split-point"><b>${esc(dayOf(r))} · W${r.week} D${r.day+1}</b>
+      <span>Set ${i+1} · ${esc(loggedSetText(r,i))}${r.hold?' · Held':''}</span>
+      <small>Score ${displayLoad(score)} · ${delta}</small></div>`;
+  }).reverse().join('');
+  return `<details class="checklist lift-trend"><summary>Sets behind the trend · ${points.length}</summary>
+    <p class="split-label">${esc(setup)}</p><p>${signal}</p>${lines}
+    ${skipped.length?'<p>Excluded logs<br>'+skipped.join('<br>')+'</p>':''}
+    <p>Best standard set each week. Score = weight × (1 + reps ÷ 30), capped at 15 reps. Overall change compares the baseline with the most recent score.</p></details>`;
 }
 function rankLifts(){return futureLifts(week()).map(recentComparison).sort((a,b)=>(b.change??-Infinity)-(a.change??-Infinity));}
 function deficitList(){
@@ -23,8 +61,9 @@ function missedAdvice(reason){
   const tips={'Equipment unavailable':'Check your equipment list or choose a different machine.','Technique':'Review your setup and compare sets on the same variation.','Fatigue':'Compare the check-in and rest time with your other sessions.','Short on time':'Use a finish time to prioritise the remaining lifts.','Load too heavy':'Review your last working load and the smallest available step.'};
   return Object.hasOwn(tips,reason)?tips[reason]:'Check the circumstances in your lift history.';
 }
-function fatigueSummary(){
-  const down=rankLifts().filter(x=>x.falling&&!['Equipment unavailable','Technique','Short on time'].includes(x.reason)&&!x.latest.hold&&x.latest.week>=week()-1&&x.latest.week-x.rows.at(-3).week<=4);
+function fatigueSummary(list=rankLifts()){
+  const down=list.filter(x=>x.falling&&x.latest.week>=week()-1&&x.latest.week-x.rows.at(-3).week<=4&&
+    x.rows.slice(-3).every(r=>!['Equipment unavailable','Technique','Short on time'].includes(prefs.misses?.[detailId(r,r.week)])));
   const count=new Set(down.map(x=>x.e.name)).size;
   return count>=2?'Two consecutive declines on '+count+' lifts. Review a lighter week.':'';
 }
@@ -35,12 +74,13 @@ function previewLight(e,w){
   finally{if(old==null)delete rules[k];else rules[k]=old;}
 }
 function trendProjection(item){
-  const rows=item.rows.filter(x=>estimate(x)>0);
+  const rows=item.points.filter(x=>x.max>0);
   if(rows.length<4)return 'Need four logs with 1–10 reps.';
-  const first=rows[0],last=rows.at(-1),span=msDays(dayOf(first),dayOf(last));
+  if(rows.some((x,i)=>i&&dayOf(x.r)<=dayOf(rows[i-1].r)))return 'Need distinct dates in training order.';
+  const first=rows[0],last=rows.at(-1),span=msDays(dayOf(first.r),dayOf(last.r));
   if(span<21)return 'Need at least three weeks of comparable history.';
-  const rate=(estimate(last)-estimate(first))/span;
-  return [3,6,12].map(m=>{const kg=round(estimate(last)+rate*30.44*m);return m+'m · '+(kg>0&&kg<=2000?weightText(kg):'outside range');}).join(' / ');
+  const rate=(last.max-first.max)/span;
+  return [3,6,12].map(m=>{const kg=round(last.max+rate*30.44*m);return m+'m · '+(kg>0&&kg<=2000?loggedLoad(last.r,kg):'outside range');}).join(' / ');
 }
 // Compare the recorded setup even if a variation was replaced or retired.
 function reviewSetup(r,gyms){
@@ -249,8 +289,8 @@ function compareBlocks(){
   equal.onchange=draw;draw();
 }
 function trainingReview(){
-  const list=rankLifts(),gaps=deficitList(),alert=fatigueSummary(),w=week()+1;
-  const ratios=list.filter(x=>x.latest&&massOn(dayOf(x.latest))).map(x=>({e:x.e,r:round(topWeight(x.latest)/massOn(dayOf(x.latest)))})).sort((a,b)=>b.r-a.r);
+  const list=rankLifts(),gaps=deficitList(),alert=fatigueSummary(list),w=week()+1;
+  const ratios=list.filter(x=>x.latest&&massOn(dayOf(x.latest))).map(x=>({e:x.e,r:round(x.points.at(-1).peak/massOn(dayOf(x.latest))),perHand:x.latest.perHand})).sort((a,b)=>b.r-a.r);
   const pairs=[[0,3],[4,2],[5,6]];
   const scores=muscles.map((_,i)=>averageOf(list.filter(x=>x.e.muscle===i&&x.change!=null).map(x=>x.change)));
   modal('Training review',`<div class="plan-item"><b>${alert||'No repeated decline across multiple lifts'}</b>
@@ -258,14 +298,16 @@ function trainingReview(){
     ${btn('deload:'+w,'Preview a lighter week','secondary wide')+btn('accessory-lab','Review accessory plan','secondary wide')}</div>
     <h3>Block comparison</h3>${blockReview()}<label>Weeks per review${number('span',reviewWeeks(),4,8)}</label>${submit('Update review interval')}
     <h3 class="spaced">Three vs six days</h3><p>${splitComparison()}</p>${btn('compare-splits','Compare splits by exercise','secondary wide')}
-    <h3>Progress by movement</h3><p>Heaviest rep-adjusted set over up to 12 logs. Score uses weight × (1 + reps ÷ 30), capped at 15 reps. Comparing progress cannot prove which exercise caused it.</p>
-    ${list.filter(x=>x.latest).map(x=>`<details class="checklist"><summary>${esc(x.e.name)} · ${x.change==null?'First entry':x.change+'%'}${x.falling?' ↓':x.flat?' · flat':''}</summary>
-    <p>${x.rows.length} entries · ${x.reason?'Latest reason · '+esc(x.reason)+'. '+missedAdvice(x.reason):x.falling?'Compare missed sets, machine and check-ins.':x.flat?'Review equipment steps or rotate a variation.':'Keep the current progression while it works.'}</p>
-    ${barSeries(x.rows.map(r=>round(logScore(r))))}<p>Estimated max if recent pace continued<br>${trendProjection(x)}</p>
-    ${state.goals?.[x.e.id]?'<p>'+esc(goalForecast(x.e.id,state.goals[x.e.id]))+'</p>':''}</details>`).join('')||'<p>Log a weighted exercise to start.</p>'}
+    <h3>Progress by movement</h3><p>Up to 12 standard weighted results for each lift on its current day, gym, machine and load type. Expand a lift to see its sets and exclusions.</p>
+    ${list.filter(x=>x.latest||Object.keys(x.excluded).length).map(x=>`<details class="checklist movement-review"><summary>${esc(x.e.name)} · D${+x.e.slot[2]+1} · ${!x.latest?'No match':x.change==null?'First entry':scoreChange(x.change)}${x.falling?' ↓':x.flat?' · flat':''}</summary>
+    <p>${esc(liftPlace(x.e))}</p>
+    ${x.reason?'<p>Latest reason · '+esc(x.reason)+'. '+missedAdvice(x.reason)+'</p>':x.falling?'<p>Compare missed sets, machine and check-ins.</p>':x.flat?'<p>Review equipment steps or rotate a variation.</p>':''}
+    ${x.latest?barSeries(x.points.map(p=>displayLoad(p.score))):''}${trendDetails(x)}
+    ${x.latest?'<p>Estimated max if recent pace continued<br>'+trendProjection(x)+'</p>':''}
+    ${state.goals?.[x.e.id]?'<p>Goal across all setups · '+esc(goalForecast(x.e.id,state.goals[x.e.id]))+'</p>':''}</details>`).join('')||'<p>Log a weighted exercise to start.</p>'}
     <p class="hint">Projections extend your observed trend. Longer horizons are increasingly uncertain. These are not set prescriptions.</p>
     <h3>Balance · change by group</h3>${pairs.map(([a,b])=>'<p>'+muscles[a]+' '+(scores[a]??'—')+'% / '+muscles[b]+' '+(scores[b]??'—')+'%</p>').join('')}
-    <h3>Load relative to body mass</h3>${ratios.map(x=>'<p>'+esc(x.e.name)+' · '+x.r+'×</p>').join('')||'<p>Save a weigh-in before training.</p>'}
+    <h3>Load relative to body mass</h3>${ratios.map(x=>'<p>'+esc(x.e.name)+' · '+x.r+'×'+(x.perHand?' per hand':'')+'</p>').join('')||'<p>Save a weigh-in and a matching weighted set.</p>'}
     ${btn('scorecard','Monthly scorecard','secondary wide')+btn('sleep-report','Recovery comparisons','secondary wide')}`,f=>{prefs.reviewSpan=+f.get('span');storePrefs();trainingReview();});
 }
 const suggestions=['Cable fly','Lateral raise','Rope pushdown','Cable row','Hammer curl','Leg extension','Seated leg curl','Standing calf raise','Cable crunch'];
@@ -301,7 +343,7 @@ function accessoryLab(){
       const history=[change!=null?change+'% score change':'',reason,advice].filter(Boolean).join(' · ');
       return '<div class="plan-item"><small>'+esc(place)+'</small><h3>'+esc(e.name)+'</h3>'+
         '<strong>'+esc(next.text)+'</strong>'+(next.why?'<p>'+esc(next.why)+'</p>':'')+(history?'<p class="hint">'+esc(history)+'</p>':'')+
-        '<div class="feature-grid">'+btn('cycle:'+j,'Progression & cycle','toolbtn')+btn('sets-plan:'+j,'Review sets or pause','toolbtn')+'</div></div>';
+        trendDetails(list[j])+'<div class="feature-grid">'+btn('cycle:'+j,'Progression & cycle','toolbtn')+btn('sets-plan:'+j,'Review sets or pause','toolbtn')+'</div></div>';
     }).join('')||'<p>No recurring accessories on this week’s schedule.</p>'}</div>
     ${btn('week-preview','Preview next week','secondary wide')}
     <h3 class="spaced">Ideas for ${esc(nameOfDay(day()))}</h3>

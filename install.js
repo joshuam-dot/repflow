@@ -1,5 +1,5 @@
 (() => {
-  const version='56ed66668dec289a';
+  const version='5f5faf655b9e471c';
   const offlineHint='Go online to check for updates.';
   const banner = document.getElementById('pwa-banner');
   const standalone = matchMedia('(display-mode: standalone)');

@@ -238,6 +238,8 @@ button.follow-week{display:block;text-align:left;line-height:1.5;font-size:14px;
 }
 @media(max-width:380px){.copy-contents table{font-size:12px}.copy-contents :is(th,td){padding:8px 2px}}
 #split-setup,#block-setup{max-width:100%;min-width:0;text-overflow:ellipsis}
+.movement-review,.lift-trend{min-width:0;overflow-wrap:anywhere}
+.lift-trend .split-point{font-variant-numeric:tabular-nums}
 .split-label,.split-point{overflow-wrap:anywhere;font-size:13px;line-height:1.5}
 .split-point{display:grid;gap:2px;border-top:1px solid var(--border);margin-top:12px;padding-top:10px}
 .split-point small{color:var(--muted);font-size:12px}

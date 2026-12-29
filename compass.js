@@ -44,15 +44,17 @@ function plannedAdvice(e){
 }
 function coachDesk(){
   const rows=futureLifts(week()).map(e=>{
-    const logs=recentLoads(e.id,week()+1).filter(r=>sameMachine(e,r)&&!r.loadMode),last=logs.at(-1);
-    const change=logs.length>1?round(topWeight(last)-topWeight(logs.at(-2))):null;
-    const misses=logs.slice(-4).filter(r=>Math.min(...r.reps)<e.low||r.rating==='Failed').length;
-    const cut=logs.filter(r=>foodDay(dayOf(r)).mode==='Cutting');
-    return {e,last,logs,change,misses,cut,flat:liftMilestones(logs,e.id,week()).plateau};
+    const review=recentComparison(e),{points,flat}=review;
+    const logs=review.logs.filter(r=>r.reps.some((_,i)=>comparableAttempt(r,i))),last=logs.at(-1);
+    const change=points.length>1?round(points.at(-1).peak-points.at(-2).peak):null;
+    const misses=logs.slice(-4).filter(r=>r.reps.some((n,i)=>comparableAttempt(r,i)&&n<e.low)||r.rating==='Failed').length;
+    const cut=review.logs.filter(r=>foodDay(dayOf(r)).mode==='Cutting')
+      .map(r=>Math.max(0,...r.weights.filter((_,i)=>ordinaryScore(r,i)>0))).filter(Boolean);
+    return {e,last,logs,change,misses,cut,flat,review};
   });
   const sorted=rows.filter(x=>x.change!=null).sort((a,b)=>b.change-a.change);
   const options=['Why am I stuck?','Biggest improvements','Where am I struggling?','Priorities for next week','Which accessories could I rotate?','How did my cut go?','How close are my goals?'];
-  const line=(x,t,w=week())=>'<div class="plan-item"><small>'+esc(liftPlace(x.e,w))+'</small><h3>'+esc(x.e.name)+'</h3><p>'+esc(t)+'</p></div>';
+  const line=(x,t,w=week(),details=false)=>'<div class="plan-item"><small>'+esc(liftPlace(x.e,w))+'</small><h3>'+esc(x.e.name)+'</h3><p>'+esc(t)+'</p>'+(details?trendDetails(x.review):'')+'</div>';
   const next=futureLifts(week()+1);
   const priorities=()=>{
     const previous=new Map(rows.map(x=>[x.e.id,x]));
@@ -65,15 +67,15 @@ function coachDesk(){
   };
   function answer(i){
     const results=[
-      ()=>rows.filter(x=>x.flat||x.last?.hold).map(x=>line(x,x.last.hold?'You chose to repeat the latest effort.':'Three weeks at the same weight and total reps. Check the smallest available step or review a variation in lift options.')),
-      ()=>sorted.filter(x=>x.change>0).slice(0,5).map(x=>line(x,'+'+displayLoad(x.change)+' '+unit()+' on your heaviest completed set versus the previous log.')),
+      ()=>rows.filter(x=>x.flat||x.last?.hold).map(x=>line(x,x.last?.hold?'You chose to repeat the latest effort.':'Three similar scores. Check the smallest available step or review a variation in lift options.',week(),true)),
+      ()=>sorted.filter(x=>x.change>0).slice(0,5).map(x=>line(x,'+'+displayLoad(x.change)+' '+unit()+(x.review.latest.perHand?' per hand':'')+' on your heaviest standard set versus the previous matched log.')),
       ()=>rows.filter(x=>x.misses).sort((a,b)=>b.misses-a.misses).map(x=>line(x,x.misses+' of the last '+Math.min(x.logs.length,4)+' logs included a miss or reps below '+x.e.low+'. Check your actual set totals.')),
       priorities,
       ()=>rows.filter(x=>x.e.from&&(x.flat||x.misses)&&next.some(e=>e.id===x.e.id)).map(x=>line(x,'Review a one-day swap with '+(rows.find(y=>accessoryKey(y.e.name)!==accessoryKey(x.e.name)&&y.e.muscle===x.e.muscle)?.e.name||'another '+muscles[x.e.muscle]+' exercise')+'. Your regular accessory returns next week.')),
-      ()=>rows.filter(x=>x.cut.length>1).map(x=>line(x,'Cutting · '+weightText(topWeight(x.cut[0]))+' → '+weightText(topWeight(x.cut.at(-1)))+' across '+x.cut.length+' tagged logs.')),
+      ()=>rows.filter(x=>x.cut.length>1).map(x=>line(x,'Cutting · '+loggedLoad(x.review.latest,x.cut[0])+' → '+loggedLoad(x.review.latest,x.cut.at(-1))+' across '+x.cut.length+' matched logs.')),
       ()=>rows.filter(x=>state.goals?.[x.e.id]).map(x=>line(x,goalForecast(x.e.id,state.goals[x.e.id])))
     ][i]();
-    $('#coach-output').innerHTML='<h3>'+options[i]+'</h3>'+(results.join('')||'<p>'+['No three-week plateau or held lift recorded.','Log the same lift twice to compare increases.','No recorded misses in recent logs.','No outstanding targets yet. Preview the full plan or log your first working sets.','No recurring accessory shows a recent miss or plateau.','Tag at least two training dates as Cutting in Nutrition.','Add a strength goal from the lift menu.'][i]+'</p>')+(i===3?btn('week-preview','Preview next week','secondary wide'):'');
+    $('#coach-output').innerHTML='<h3>'+options[i]+'</h3>'+(results.join('')||'<p>'+['No plateau across three matched logs or held lift recorded.','Log the same lift twice to compare increases.','No recorded misses in recent logs.','No outstanding targets yet. Preview the full plan or log your first working sets.','No recurring accessory shows a recent miss or plateau.','Tag at least two training dates as Cutting in Nutrition.','Add a strength goal from the lift menu.'][i]+'</p>')+(i===3?btn('week-preview','Preview next week','secondary wide'):'');
   }
   const movements=rows.map(({e})=>({e,w:week()}));
   for(const e of next)if(!rows.some(x=>x.e.id===e.id))movements.push({e,w:week()+1});

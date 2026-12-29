@@ -81,12 +81,12 @@ function coachLiftReply(q,movements){
   if(!matches.length)return '<p>No matching lift on that training day. Try the lift name alone.</p>';
   return (matches.length>1?'<p class="hint">'+matches.length+' matches. Add a day number to narrow the list.</p>':'')+
     matches.map(({e,w})=>{
-      const {change,flat,falling,reason}=recentComparison(e);
+      const review=recentComparison(e),{change,flat,falling,reason}=review;
       const next=w===week()?followingWeek(e):plannedAdvice(e);
       const trend=change==null?'':change+'% score change · '+(falling?'two declines':flat?'three similar sessions':'no clear plateau');
       const hint=reason?'Latest miss · '+reason+'. '+missedAdvice(reason):'';
       return '<div class="plan-item"><small>'+esc(liftPlace(e,w))+'</small><h3>'+esc(e.name)+'</h3><strong>'+esc(next.text)+'</strong>'+
-        [next.why,trend,hint].filter(Boolean).map(x=>'<p>'+esc(x)+'</p>').join('')+'</div>';
+        [next.why,trend,hint].filter(Boolean).map(x=>'<p>'+esc(x)+'</p>').join('')+trendDetails(review)+'</div>';
     }).join('')+btn('week-preview','Preview next week','secondary wide');
 }
 function localQuestion(raw,movements){
