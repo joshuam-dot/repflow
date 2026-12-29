@@ -144,14 +144,28 @@ function timedSet(id,editing=-1){
     if(start)paint();
   },250);
 }
+function stepWeek(date,value=prefs.walkSteps?.[date]){
+  const start=monday(date),end=dateKey();
+  let total=0,recorded=0,days=0;
+  for(let n=0;n<7;n++){
+    const d=shiftDate(start,n);
+    if(d>end)break;
+    days++;
+    const count=d===date?value:prefs.walkSteps?.[d];
+    if(Number.isFinite(count)){recorded++;total+=count;}
+  }
+  return {start,total,recorded,days};
+}
 function cardioHome(){
   const rows=prefs.activities||[],today=dateKey(),start=monday(today),goals=prefs.cardioGoals||{};
   const weekRows=rows.filter(x=>!x.planned&&x.date>=start&&x.date<=today&&cardioTypes.indexOf(x.type)<6);
-  const steps=Object.entries(prefs.walkSteps||{}).filter(([d])=>d>=start&&d<=today).reduce((s,[d,v])=>s+v,0);
+  const {total,recorded,days}=stepWeek(today);
+  const steps=recorded?total:'—';
   const sum=k=>round(weekRows.reduce((a,x)=>a+x[k],0));
   const sorted=rows.map((x,i)=>({...x,i})).sort((a,b)=>b.date.localeCompare(a.date));
   modal('Cardio & steps',`<p class="kicker">Week of ${dayLabel(start)}</p>
-    <div class="three-stats">${[['min',sum('minutes'),'minutes'],['km',sum('km'),'km'],['steps',steps,'steps']].map(([title,value,k])=>'<div><b>'+value+'</b><small>'+title+(goals[k]?' / '+Number(goals[k]):'')+'</small></div>').join('')}</div>
+    <div class="three-stats cardio-stats">${[['min',sum('minutes'),'minutes'],['km',sum('km'),'km'],['steps',steps,'steps']].map(([title,value,k])=>'<div><b>'+value+'</b><small>'+title+(goals[k]?' / '+Number(goals[k]):'')+'</small></div>').join('')}</div>
+    <p class="hint" id="step-coverage">Steps recorded on ${recorded} of ${days} ${days===1?'day':'days'} this week${recorded?' · '+Math.round(total/recorded).toLocaleString('en-GB')+' per recorded day':''}</p>
     <div class="feature-grid">${btn('activity-add','Log or plan','toolbtn')}${btn('walk-goals','Steps & goals','toolbtn')}${btn('intervals','Interval timer','toolbtn')}${btn('recovery-day','Recovery day','toolbtn')}</div>
     ${btn('health-import','Samsung Health · steps & sleep','secondary wide')}<h3 class="spaced">Trends</h3><div class="fields"><label>Activity<select id="sport">${cardioTypes.map(t=>'<option>'+t+'</option>').join('')}</select></label>
     <label>Metric<select id="metric"><option>Distance</option><option>Duration</option><option>Pace</option></select></label></div>
@@ -169,15 +183,80 @@ function cardioHome(){
   $('#sport').onchange=$('#metric').onchange=draw;draw();
   $('[data-action=activity-add]').onclick=()=>editActivity();
   sorted.forEach(x=>$('[data-action="sport-edit:'+x.i+'"]').onclick=()=>editActivity(x.i));
-  $('[data-action=walk-goals]').onclick=()=>{
-    modal('Steps & weekly goals',`<label>Date<input type="date" name="date" max="${today}" value="${today}" required></label>
-      <label>Daily step count${number('count',Number(prefs.walkSteps?.[today]||0),0,200000)}</label>
-      <h3>Weekly goals · 0 disables</h3><div class="fields">${['minutes','km','steps'].map(k=>'<label>'+k+number(k,Number(goals[k]||0),0,2000000,k==='km'?.01:1)+'</label>').join('')}</div>${submit('Save goals & steps')}`,data=>{
-      (prefs.walkSteps??={})[data.get('date')]=+data.get('count');
-      prefs.cardioGoals={minutes:+data.get('minutes'),km:+data.get('km'),steps:+data.get('steps')};storePrefs();cardioHome();
+  $('[data-action=walk-goals]').onclick=()=>editSteps(today);
+}
+function editSteps(initial,calendar=false){
+  const goals={...prefs.cardioGoals},metrics=['minutes','km','steps'];
+  const back=()=>calendar?recoveryCalendar(initial):cardioHome();
+  const saved=d=>Number.isFinite(prefs.walkSteps?.[d])?prefs.walkSteps[d]:null;
+  const fmt=n=>n.toLocaleString('en-GB');
+  let date=initial,old=saved(date);
+  modal(calendar?'Daily steps':'Steps & weekly goals',`
+    ${calendar?'<h3>'+esc(dayLabel(initial))+' · '+esc(initial)+'</h3>':
+      '<label>Date<input type="date" name="date" max="'+dateKey()+'" value="'+esc(initial)+'" required></label>'}
+    <label>Daily step count<input name="count" type="number" inputmode="numeric" min="0" max="200000" step="1" placeholder="No reading"></label>
+    <p class="hint">Leave blank to keep the current reading. Enter 0 to record a zero-step day.</p>
+    <label class="checkbox" id="clear-count" hidden><input type="checkbox" name="clearCount"> Remove the saved count for this date</label>
+    <p id="step-preview" role="status" class="tip"></p>
+    ${calendar?'':'<h3>Weekly goals · 0 disables</h3><div class="fields cardio-goals">'+metrics.map(k=>'<label>'+k+number(k,Number(goals[k]||0),0,2000000,k==='km'?.01:1)+'</label>').join('')+'</div>'}
+    ${submit('Save steps')}${btn('step-back',calendar?'Back to calendar':'Back to cardio','textbutton wide')}`,async data=>{
+      if(!form.isConnected||!dialog.open||form.inert||$('#privacy-screen'))return;
+      if(!date||date>dateKey()||!calendar&&data.get('date')!==date)return $('#error').textContent='Check the date.';
+      if($('#rf-conflict')||!currentStorage([coachKey])||saved(date)!==old||
+        !calendar&&metrics.some(k=>goals[k]!==prefs.cardioGoals?.[k]))
+        return $('#error').textContent='Your readings or goals changed. Reopen steps to review them.';
+      const value=reading(),changes={};
+      if(value!==old){
+        const counts={...prefs.walkSteps};
+        if(value==null)delete counts[date];else counts[date]=value;
+        changes.walkSteps=counts;
+        changes.healthRevision=Date.now();
+      }
+      if(!calendar&&metrics.some(k=>+data.get(k)!==Number(goals[k]||0)))
+        changes.cardioGoals=Object.fromEntries(metrics.map(k=>[k,+data.get(k)]));
+      if(!Object.keys(changes).length)return back();
+      form.inert=true;
+      try{
+        const text=JSON.stringify({...prefs,...changes});
+        if(shieldActive())await queueDevice([[coachKey,text]]);else updateStored(coachKey,text);
+      }catch{
+        form.inert=false;
+        if(form.isConnected)$('#error').textContent='Could not save. Check storage and any other Repflow windows.';
+        return;
+      }
+      Object.assign(prefs,changes);
+      render();
+      if(form.isConnected&&dialog.open&&!$('#privacy-screen'))back();
     });
-    $('#dialog [name=date]').onchange=ev=>$('#dialog [name=count]').value=prefs.walkSteps?.[ev.target.value]||0;
-  };
+  const form=dialog.querySelector('form'),fields=form.elements,button=form.querySelector('[type=submit]');
+  const reading=()=>fields.clearCount.checked?null:fields.count.value===''?old:+fields.count.value;
+  function preview(){
+    fields.count.disabled=fields.clearCount.checked;
+    const value=reading(),tip=$('#step-preview');
+    if(!date||!fields.count.validity.valid){
+      button.disabled=true;tip.textContent=date?'Enter a whole number from 0 to 200,000.':'Choose a date through today.';return;
+    }
+    const change=value!==old,removing=change&&value==null;
+    const action=removing?'Remove '+fmt(old)+' steps':change?(old==null?'Record '+fmt(value)+' steps':fmt(old)+' → '+fmt(value)+' steps'):
+      old==null?'No reading saved':fmt(old)+' steps saved';
+    const {start,total,recorded,days}=stepWeek(date,value);
+    tip.textContent=action;
+    tip.append(document.createElement('br'),'Week of '+dayLabel(start)+' · '+(recorded?fmt(total)+' steps on '+recorded+' of '+days+(days===1?' day':' days'):'No entries yet'));
+    button.disabled=calendar&&!change;
+    button.textContent=removing?'Remove saved count':calendar?'Save steps':change?'Save goals & steps':'Save goals';
+  }
+  function loadDate(){
+    date=calendar?initial:fields.date.validity.valid?fields.date.value:'';
+    old=saved(date);
+    fields.count.value=old??'';
+    fields.clearCount.checked=false;
+    $('#clear-count').hidden=old==null;
+    preview();
+  }
+  if(!calendar)fields.date.oninput=loadDate;
+  fields.count.oninput=fields.clearCount.onchange=preview;
+  form.querySelector('[data-action=step-back]').onclick=back;
+  loadDate();
 }
 function editActivity(i){
   const x=prefs.activities?.[i]||{};

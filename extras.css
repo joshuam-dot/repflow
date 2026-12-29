@@ -14,6 +14,12 @@ dialog.focused .live-inputs{margin:20px 0}
 .three-stats b,.three-stats small{display:block}
 .three-stats b{color:var(--orange);font-size:19px;margin-bottom:5px}
 .three-stats small{color:var(--muted)}
+@media(max-width:430px){
+  .fields.cardio-goals,.three-stats.cardio-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cardio-goals label:last-child,.cardio-stats>div:last-child{grid-column:1/-1}
+  .cardio-stats>div:last-child{display:flex;align-items:center;gap:8px}
+  .cardio-stats>div:last-child b{margin:0}
+}
 .interval-face{text-align:center;padding:30px 10px}
 .interval-face strong{display:block;color:var(--orange);font-size:54px;font-variant-numeric:tabular-nums}
 .badge-card{padding:18px;background:linear-gradient(120deg,#292930,#101114)}
