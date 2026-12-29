@@ -178,6 +178,7 @@ input::-webkit-inner-spin-button{appearance:none}
 .toolbtn svg,.session-time.counting{color:var(--orange)}
 .session-time,.clock-face{font-variant-numeric:tabular-nums}
 .clock-face{text-align:center;font-size:48px;font-weight:720;letter-spacing:-2px}
+#clock-status:not(:empty){margin-top:12px;font-size:14px;line-height:1.45}
 .award,.stalled{font-size:13px;font-weight:640;gap:7px;line-height:1.45;margin-top:6px;color:#ffcc67}
 .stalled{color:#ccb6ff}
 dialog .award{background:#382d18;border-radius:10px;padding:12px;margin:12px 0}

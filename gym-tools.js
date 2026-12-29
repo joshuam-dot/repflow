@@ -2,11 +2,21 @@
 
 // Only accumulated time is backed up. The running clock belongs to this device.
 const clockKey='repflow.running.v1';
-let clockRun=null;
-try {
-  const cached=JSON.parse(localStorage.getItem(clockKey));
-  if(cached && typeof cached.id==='string' && Number.isSafeInteger(cached.start) && cached.start>0) clockRun=cached;
-} catch {}
+function readClock(){
+  try {
+    const cached=JSON.parse(localStorage.getItem(clockKey));
+    if(cached && typeof cached.id==='string' && Number.isSafeInteger(cached.start) && cached.start>0) return cached;
+  } catch {}
+  return null;
+}
+let clockRun=readClock();
+// A reset in Chrome must also stop the installed app's copy of the clock.
+window.addEventListener('storage',event=>{
+  if(event.key!==clockKey||event.storageArea!==localStorage)return;
+  clockRun=readClock();
+  $('#helper [data-action="toggle-clock"]')?.closest('dialog').close();
+  updateClocks();wakeScreen();
+});
 const clockId=()=>split()+'-'+day()+'@'+week();
 const isRunning=()=>clockRun?.id===clockId();
 function writeClock() {
@@ -71,24 +81,54 @@ function helper(title,body) {
   return sheet;
 }
 function showSessionClock() {
-  const running=isRunning();
+  const id=clockId();
+  let previous=null;
   const sheet=helper('Workout duration',`
     <p>Week ${week()} · ${nameOfDay(day())}</p>
     <div class="clock-face"><span data-elapsed data-compact="large">${clockFormat(elapsedMs())}</span></div>
-    ${btn('toggle-clock',icon(running?'pause':'play')+(running?'Pause':elapsedMs()?'Resume':'Start timer'),'primary wide')}
+    <div id="clock-controls"></div>
+    <div role="status" id="clock-status"></div>
     <p class="hint">Includes rest and time with your screen locked. The timer stops when you finish your last lift or switch workouts.</p>
     <label class="tool-label">Correct total minutes<input id="time-edit" type="number" min="0" max="1440" step="1" inputmode="numeric" placeholder="Minutes" required></label>
     ${btn('fix-clock','Save time and stop','secondary wide')}`);
-  sheet.querySelector('[data-action="toggle-clock"]').onclick=()=>{
-    if(running) stopClock(); else startClock();
-    persistTraining();updateClocks();sheet.close();
-  };
-  sheet.querySelector('[data-action="fix-clock"]').onclick=()=>{
-    const input=$('#time-edit');
-    if(!input.reportValidity()) return;
-    stopClock();state.times??={};state.times[clockId()]=Number(input.value)*60000;
-    persistTraining();updateClocks();sheet.close();
-  };
+  const controls=sheet.querySelector('#clock-controls'),status=sheet.querySelector('#clock-status'),input=sheet.querySelector('#time-edit');
+  function draw(){
+    const running=isRunning(),elapsed=elapsedMs();
+    controls.innerHTML=btn('toggle-clock',icon(running?'pause':'play')+(running?'Pause':elapsed?'Resume':'Start timer'),'primary wide')+
+      (previous?btn('undo-clock',icon('rotate-ccw')+'Undo reset · '+clockFormat(previous.ms),'secondary wide'):
+        running||elapsed?btn('reset-clock',icon('rotate-ccw')+'Reset workout time','secondary wide'):'');
+    updateClocks();
+  }
+  draw();
+  sheet.addEventListener('click',event=>{
+    const action=event.target.closest('button')?.dataset.action;
+    if(!['toggle-clock','reset-clock','undo-clock','fix-clock'].includes(action))return;
+    if(!storageOK||id!==clockId()||$('#rf-conflict')||!currentStorage([key])||
+       JSON.stringify(clockRun)!==JSON.stringify(readClock())||(clockRun&&!isRunning())){
+      status.textContent='Workout changed or storage unavailable. Reopen the workout before changing its time.';
+      return;
+    }
+    if(action==='toggle-clock'){
+      if(isRunning())stopClock();else startClock();
+    }else if(action==='undo-clock'){
+      state.times[id]=previous.ms;
+      if(previous.running)startClock();
+      previous=null;
+    }else{
+      const reset=action==='reset-clock';
+      if(!reset&&!input.reportValidity())return;
+      if(reset)previous={ms:elapsedMs(),running:isRunning()};
+      stopClock();
+      // An explicit zero keeps afterLift from automatically restarting the clock.
+      (state.times??={})[id]=reset?0:Number(input.value)*60000;
+      input.value='';
+    }
+    persistTraining();draw();
+    if(!storageOK){status.textContent='Could not save the timer change. Check device storage.';return;}
+    if(action==='toggle-clock'||action==='fix-clock'){sheet.close();return;}
+    status.textContent=previous?'Timer stopped and reset. Your sets are unchanged.':'Workout time restored.';
+    controls.querySelector('button').focus({preventScroll:true});
+  });
 }
 function exerciseTools(e,live=false) {
   const index=session().findIndex(x=>x.id===e.id);

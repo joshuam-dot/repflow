@@ -5,6 +5,7 @@ const quickSettings=[
 function workoutMenu(){
   const sessionKey=clockId(),saved=prefs.circuits?.[sessionKey]||[],list=session();
   modal('Workout setup',`<p class="kicker">${nameOfDay(day())} · W${week()}</p>
+    ${btn('session-clock',icon('clock-3',16)+'Workout timer','secondary wide')}
     <div class="feature-grid">${btn('date-session','Workout date','toolbtn')}${btn('training-prefs','Gym controls','toolbtn')}${btn('group-kit','Group by equipment','toolbtn')}${btn('order','Manual order','toolbtn')}</div>
     <h3>Circuit / giant set</h3><p>Select three or more lifts in this session. Sets alternate in the displayed order. Rest follows each round. Leave empty to clear. Unpair supersets first.</p>
     ${queueIndices().map(i=>'<label class="checkbox"><input type="checkbox" name="rotate" value="'+i+'" '+(saved.includes(list[i].id)?'checked':'')+'>'+esc(list[i].name)+'</label>').join('')}
