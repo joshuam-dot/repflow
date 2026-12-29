@@ -149,6 +149,12 @@ dialog .timed-row{background:var(--bg)}
 .set-comparison small{display:block;color:var(--muted);font-size:12px;font-weight:500;margin-top:3px}
 .set-comparison .next-row{background:color-mix(in srgb,var(--orange) 8%,transparent)}
 .set-comparison .next-row b{color:var(--orange);font-size:12px}
+.rep-history-link{width:100%;display:flex;justify-content:space-between;gap:9px;text-align:left;font-size:13px;line-height:1.5;color:var(--muted);min-height:46px;padding:8px 3px;border-bottom:1px solid var(--border)}
+.rep-history-link svg{color:var(--orange);flex-shrink:0}
+.rep-matches{list-style:none;padding:0;margin:12px 0;font-size:14px;line-height:1.5}
+.rep-matches li{border-top:1px solid var(--border);padding:12px 0}
+.rep-matches small{display:block;color:var(--muted);margin-bottom:4px}
+.match-rules ul{font-size:13px;padding-left:18px;line-height:1.8}
 @container (max-width:390px){
   .set-comparison thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
   .set-comparison,.set-comparison caption,.set-comparison tbody{display:block}

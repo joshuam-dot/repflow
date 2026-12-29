@@ -20,11 +20,80 @@ function learnedStep(e,w){
   }).filter(x=>x.hits>=2&&x.rate>=.7).sort((a,b)=>b.rate-a.rate||b.hits-a.hits||a.gain-b.gain);
   return wins[0]?.gain;
 }
+// Compare complete sets in their original positions. This is descriptive
+// only and does not feed into progression or the learned weight increment.
+function targetHistory(e,t,w,current=null){
+  if(!t||t.manual)return null;
+  let count=e.sets;
+  while(count&&current?.methods?.[count-1]?.kind==='extra')count--;
+  const active=prefs.liveAdjust&&draftSets(state,e,w).length&&prefs.strongSets?.[detailId(e,w)];
+  const parts=Array.from({length:count},(_,j)=>active?.[j]||(t.parts?t.parts[j]:t));
+  if(!count||parts.some(p=>!p||p.manual))return null;
+  const step=gearFor(e)?.step||e.step,gym=gymProfile()?.key||'',machine=prefs.fine?.[e.id]?.setup||'';
+  const assisted=!!t.assisted,perHand=!assisted&&[1,2].includes(prefs.pairEntry?.[e.id]);
+  const similar=(a,b)=>a===b||a>0&&b>0&&Math.abs(a-b)<=step+1e-7;
+  const rows=[],excluded={},d=Number(e.id.split('-')[1]);
+  function mismatch(r){
+    if(r.name!==e.name)return 'Exercise name';
+    if((r.gymId||'')!==gym||recordedMachine(r)!==machine)return 'Gym or machine';
+    if(!!r.loadMode!==assisted||!!r.perHand!==perHand)return 'Assistance or per-hand setting';
+    if(r.weights.length<count||r.weights.some((_,j)=>j>=count&&r.methods?.[j]?.kind!=='extra'))return 'Set count';
+    for(const [j,p] of parts.entries()){
+      const m=r.methods?.[j];
+      if(p.side){
+        if(m?.kind!=='sides')return 'Set type';
+        if(!similar(m.left,p.side.left)||!similar(m.right,p.side.right))return 'Weight';
+      }else{
+        if(!comparableAttempt(r,j))return 'Set type';
+        if(!similar(r.weights[j],p.kg))return 'Weight';
+      }
+    }
+    return '';
+  }
+  for(const r of comparisonRows(e)){
+    if(r.split!==split()||r.week>w||r.week===w&&r.day>=d)continue;
+    const reason=mismatch(r);
+    if(reason){excluded[reason]=(excluded[reason]||0)+1;continue;}
+    const misses=[];
+    parts.forEach((p,j)=>{
+      const m=r.methods?.[j];
+      if(p.side?m.lr<p.side.lr||m.rr<p.side.rr:m?.kind==='fail'||r.reps[j]<p.reps)misses.push(j+1);
+    });
+    rows.push({r,misses});
+    if(rows.length===10)break;
+  }
+  const hits=rows.filter(x=>!x.misses.length).length,n=rows.length;
+  const label=n<3?n+' comparable workout'+(n===1?'':'s')+' · need 3 for a rate':
+    'Similar workouts · '+hits+'/'+n+' met all rep targets ('+Math.round(hits*100/n)+'%)';
+  return {rows,excluded,hits,label,step,parts,assisted,perHand};
+}
 function odds(e,t,w){
-  if(!t||t.manual||t.assisted||t.parts)return '';
-  const list=recentLoads(e.id,w).filter(r=>Math.abs(Math.min(...r.weights)-t.kg)<=e.step&&r.weights.length===e.sets).slice(-10);
-  const hits=list.filter(r=>Math.min(...r.reps)>=t.reps).length;
-  return list.length>=3?'Similar loads · '+hits+'/'+list.length+' reached these reps ('+Math.round(hits*100/list.length)+'% historical hit rate)':'Need three comparable logs for a hit rate.';
+  return targetHistory(e,t,w)?.label||'';
+}
+function showTargetHistory(i){
+  const e=session()[i];if(!e)return;
+  const {previous,current}=records(state,e.id,week());
+  const stats=targetHistory(e,targetFor(e,previous),week(),current);
+  if(!stats)return;
+  const {rows,excluded,label,step,parts,assisted,perHand}=stats;
+  const basis={loadMode:assisted?'assisted':'',perHand};
+  const goals=parts.map(p=>p.side?methodLabel(p.side):loggedLoad(basis,p.kg)+' × '+p.reps);
+  const plan=goals.length>1&&new Set(goals).size===1?goals.length+' sets of '+goals[0]:goals.join(' · ');
+  const omitted=Object.entries(excluded).map(([reason,n])=>'<li>'+reason+' · '+n+'</li>').join('');
+  const matches=rows.map(({r,misses})=>{
+    const result=misses.length?'Short on set'+(misses.length===1?' ':'s ')+misses.join(', '):'Met all reps';
+    const sets=summary({...r,weights:r.weights.slice(0,parts.length),reps:r.reps.slice(0,parts.length),methods:r.methods?.slice(0,parts.length)});
+    return '<li><b>W'+r.week+' D'+(r.day+1)+' · '+result+'</b><small>'+dayOf(r)+'</small><div>'+esc(sets)+'</div></li>';
+  }).join('');
+  modal('Rep target history','<h3>'+esc(e.name)+'</h3><p>'+esc(label)+'</p>'+
+    '<div class="tip"><b>Current target</b><br>'+esc(plan)+'</div>'+
+    '<p>Up to 10 recent workouts on the same setup, with each set within '+esc(weightText(step))+' of its target weight.</p>'+
+    (matches?'<ol class="rep-matches">'+matches+'</ol>':'')+
+    '<details class="checklist match-rules"'+(matches?'':' open')+'><summary>How workouts are matched</summary>'+
+    '<p>Checks earlier workouts and linked days for the same gym, machine and load type. Each set must meet the current rep goal in order, including both sides when tracked. Zero load matches only zero.</p>'+
+    '<p>Failed sets count as misses. Skips, drop sets and AMRAP are excluded. Extra sets at the end are ignored.</p>'+
+    (omitted?'<b>Excluded workouts</b><p>First difference found for each workout checked.</p><ul>'+omitted+'</ul>':'')+'</details>'+
+    btn('close','Back to workout','secondary wide'));
 }
 function applyCoaching(t,e,r,w,kg){
   const rule=prefs.rules?.[detailId(e,w)];

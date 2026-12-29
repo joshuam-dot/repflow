@@ -118,7 +118,7 @@ function setComparison(e,last,t,current,draft){
     return esc(load+' × '+p.reps)+(pair?sub(displayLoad(p.kg*2)+' '+unit()+' combined'):'')+(adjusted?sub('Adjusted'):'');
   };
   const change=j=>{
-    if(!current||!last||!!current.perHand!==!!last.perHand||!earlierAttempts([last],current,j).length)return '';
+    if(!current||!last||!earlierAttempts([last],current,j).length)return '';
     const delta=current.reps[j]-last.reps[j];
     return delta?sub((delta>0?'+':'')+delta+' rep'+(Math.abs(delta)===1?'':'s')+' vs last'):'';
   };
@@ -137,12 +137,13 @@ function setComparison(e,last,t,current,draft){
 }
 function liftGrid(e,i,last,t,current,draft){
   const prev=last&&prefs.lastNotes?.[detailId(last,last.week)];
-  const conf=t?.parts?patternRate(e,t):odds(e,t,week()),plateau=liftMilestones(state.history,e.id,week()).plateau;
+  const history=targetHistory(e,t,week(),current),plateau=liftMilestones(state.history,e.id,week()).plateau;
   const available=!current&&!draft.length;
   return `<details class="set-grid"><summary>Sets &amp; targets${plateau?' · review plateau':''}</summary>
     <div class="station-box"></div>${setComparison(e,last,t,current,draft)}
     ${current?'<p>Targets reflect current settings.</p>':''}
-    ${last&&prefs.misses?.[detailId(last,last.week)]?'<p>Last miss · '+esc(prefs.misses[detailId(last,last.week)])+'</p>':''}${prev?'<p>Last note · '+esc(prev)+'</p>':''}${conf?'<p>'+esc(conf)+'</p>':''}
+    ${history?btn('rep-history:'+i,'<span>'+esc(history.label)+'</span>'+icon('chevron-right',16),'rep-history-link','Rep target history for '+e.name+' · '+history.label):''}
+    ${last&&prefs.misses?.[detailId(last,last.week)]?'<p>Last miss · '+esc(prefs.misses[detailId(last,last.week)])+'</p>':''}${prev?'<p>Last note · '+esc(prev)+'</p>':''}
     ${plateau?'<p>Three flat sessions. Review a variation before changing your plan.</p>'+(e.choices?.length>1?btn('rotate-lift:'+i,'Plan a short rotation','textbutton'):btn('more:'+i,'Review alternatives','textbutton')):''}
     <div class="feature-grid">${available&&t&&!t.manual?btn('hit:'+i,'Hit all','primary')+(t.parts?.[0]?.side?'':btn('last-miss:'+i,'Missed last set','secondary')+btn('beat:'+i,'Exceeded','secondary')):''}
     ${draft.length?'':btn('log:'+i,'Custom entry','secondary')}${current?'':btn('train:'+i,draft.length?'Resume set '+(draft.length+1):'Track sets','secondary')}
@@ -238,15 +239,6 @@ function liveShortcuts(e,n,saved,target,previous){
     offer('repeat-week','Copy W'+previous.week+' set '+(n+1),previous.weights[n],previous.reps[n],previous.methods?.[n]);
   if(n)offer('repeat-set','Copy today’s set '+n,saved[n-1][0],saved[n-1][1],state.pendingMethods?.[detailId(e)]?.[n-1]);
 }
-function patternRate(e,t){
-  if(t.manual)return 'Review the available weights.';
-  const comparable=state.history.filter(r=>r.id===e.id&&r.week<week()&&!r.loadMode&&sameMachine(e,r)&&r.weights.length===e.sets&&t.parts.every((p,j)=>{
-    const m=r.methods?.[j];
-    return p.side?m?.kind==='sides'&&Math.abs(m.left-p.side.left)<=e.step&&Math.abs(m.right-p.side.right)<=e.step:!m&&Math.abs(r.weights[j]-p.kg)<=e.step;
-  })).sort((a,b)=>b.week-a.week).slice(0,10);
-  const hits=comparable.filter(r=>t.parts.every((p,j)=>p.side?r.methods[j].lr>=p.side.lr&&r.methods[j].rr>=p.side.rr:r.reps[j]>=p.reps)).length;
-  return comparable.length>=3?hits+'/'+comparable.length+' comparable sessions met these reps.':'Log three comparable sessions to see a hit rate.';
-}
 function shortRotation(i){
   const e=session()[i],w=week()+1;
   modal('Review rotation','<p>Use a variation from week '+w+' and automatically return to your usual exercise. Each variation keeps its own history.</p><label>Variation<select name="variation">'+e.choices.map((x,j)=>x===e.name?'':'<option value="'+j+'">'+esc(x)+'</option>').join('')+'</select></label><label>Weeks'+number('duration',2,1,6)+'</label>'+submit('Approve rotation'),f=>{
@@ -272,14 +264,15 @@ function earlierAttempts(rows,selected,n){
   if(!comparableAttempt(selected,n))return [];
   return rows.filter(r=>(r.week<selected.week||r.week===selected.week&&r.day<selected.day)&&r.name===selected.name&&
     (r.gymId||'')===(selected.gymId||'')&&recordedMachine(r)===recordedMachine(selected)&&
-    r.loadMode===selected.loadMode&&comparableAttempt(r,n)&&r.weights[n]===selected.weights[n]);
+    r.loadMode===selected.loadMode&&!!r.perHand===!!selected.perHand&&comparableAttempt(r,n)&&r.weights[n]===selected.weights[n]);
 }
 function attemptReport(e,rows,r,n){
   const shared=rows.some(x=>x.id!==e.id);
   const when=x=>'W'+x.week+(shared?' D'+(x.day+1):'');
   const gym=r.gymId?(prefs.profiles.find(g=>g.key===r.gymId)?.name||'Saved gym'):'No gym label';
   const machine=recordedMachine(r)||'No machine label';
-  const label=liveSetText(e,r.weights[n],r.reps[n],r.loadMode==='assisted',r.methods?.[n]);
+  const pair=r.perHand&&r.weights[n]>0&&!r.loadMode&&!['skip','sides'].includes(r.methods?.[n]?.kind);
+  const label=loggedSetText(r,n)+(pair?' · '+displayLoad(r.weights[n]*2)+' '+unit()+' combined':'');
   const title='<h3>'+esc(label)+'</h3><p class="hint">'+esc(gym)+' · '+esc(machine)+'</p>';
   if(!comparableAttempt(r,n))return title+'<p>Choose a standard set to compare. Skips, drop sets, extra sets, AMRAP and separate sides stay in lift history.</p>';
   const earlier=earlierAttempts(rows,r,n),matches=[r,...earlier];
@@ -295,7 +288,7 @@ function attemptReport(e,rows,r,n){
       '<td>'+(x.restBefore?.[n]?clockFormat(x.restBefore[n]*1000):'—')+'</td></tr>').join('')+'</tbody></table>';
   return title+(shared?'<p class="hint">Includes linked accessory days. D is the program day.</p>':'')+overview+table(matches.slice(0,8))+
     (matches.length>8?'<details class="checklist"><summary>'+ (matches.length-8)+' older matches</summary>'+table(matches.slice(8))+'</details>':'')+
-    '<p class="hint">Same set number, recorded load, gym and machine labels. Assistance is separate. Misses count as zero. Rest before each set is shown in minutes and seconds when recorded.</p>';
+    '<p class="hint">Same set number, recorded load, gym and machine labels. Assistance and per-hand loads are separate. Misses count as zero. Rest before each set is shown in minutes and seconds when recorded.</p>';
 }
 function compareSets(i,fromSaved=false){
   const available=session().map((e,j)=>({e,j,rows:comparisonRows(e)})).filter(x=>x.rows.length);
