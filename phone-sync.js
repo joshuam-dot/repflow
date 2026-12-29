@@ -186,7 +186,8 @@ const phoneSync=(()=>{
     const expires=Date.now()+300000;
     modal('Pair Repflow Sync',`<p>Only continue if you just started pairing in Repflow Health. Use your usual Chrome profile. This replaces any previous phone key.</p>
       <p>Automatically import your selected Samsung categories on shortcut launch. New readings and corrections to synced entries are saved here. Manual entries are protected. Personal cloud backups exclude automatic readings.</p>
-      <label>One-time key from the Android helper<input name="pairKey" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" required maxlength="48" placeholder="32 letters and numbers"></label>
+      <label>One-time key from Repflow Health<input name="pairKey" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" required maxlength="48" placeholder="Paste or type your 32-character key"></label>
+      <p class="hint">If you tapped Copy pairing key, press and hold the field above and choose Paste.</p>
       <label class="checkbox"><input name="tips" type="checkbox"> Show optional recovery suggestions</label>
       <p class="hint">The key stays in this browser. After pairing, return to Repflow Health to add the shortcut and optionally enable daily refresh.</p>${submit('Pair and import')}`,async form=>{
       if(pairing||!live())return;

@@ -5,6 +5,11 @@ import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
 import android.os.CancellationSignal;
 import android.content.Intent;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
+import android.os.PersistableBundle;
+import android.os.SystemClock;
 import android.content.pm.PackageManager;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
@@ -80,7 +85,7 @@ public final class HealthActivity extends Activity {
         body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(22),dp(38),dp(22),dp(42));page.addView(body);setContentView(page);
         int orange=Color.rgb(255,122,66),light=Color.rgb(205,207,213);
-        text("REPFLOW    /    ANDROID",14,orange).setTypeface(Typeface.DEFAULT_BOLD);
+        text("REPFLOW HEALTH    /    4.1",14,orange).setTypeface(Typeface.DEFAULT_BOLD);
         text("Samsung Health",28,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
         text("Allow Samsung Health to write the categories you select in Health Connect. Open Samsung Health to sync your watch first.",16,light);
         text("Privacy",19,Color.WHITE);
@@ -98,6 +103,7 @@ public final class HealthActivity extends Activity {
         for(int i=0;i<choices.length;i++){choices[i]=toggle(HealthReader.labels[i]);if(i<2)choices[i].setChecked(true);}
         pair=button("Pair for automatic sync",v->confirmPair());
         pairText=text("",17,orange);pairText.setSaveEnabled(false);
+        copyKey=button("Copy pairing key",v->copyPairingKey());
         first=button("Continue pairing in Repflow",v->startSync(true));
         bio=button("",v->{
             clearPreview();
@@ -132,11 +138,53 @@ public final class HealthActivity extends Activity {
     }
     private void clearPreview(){
         generation++;if(reader!=null)reader.stop();reader=null;
-        pairText.setText("");first.setVisibility(View.GONE);timer.removeCallbacks(timeout);
+        clearCopiedKey();
+        pairingKey=null;pairingId=null;
+        pairText.setText("");copyKey.setVisibility(View.GONE);first.setVisibility(View.GONE);timer.removeCallbacks(timeout);
         payload=null;send.setVisibility(View.GONE);download.setVisibility(View.GONE);results.setText("");status.setText("Select the data you want to read.");
     }
     private TextView syncStatus,pairText;
-    private Button pair,first,launch,pin,daily,stop;
+    private Button pair,copyKey,first,launch,pin,daily,stop;
+    private String pairingKey,pairingId,clipId;
+    private long clearAt;
+    private static final String CLIP_ID="io.github.joshuamdot.repflow.health.CLIP_ID";
+    private final Runnable clearClip=this::clearCopiedKey;
+    private void copyPairingKey(){
+        if(pairingKey==null||!HealthSync.id(this).equals(pairingId)){
+            clearPreview();paintSync();return;
+        }
+        try{
+            String id=UUID.randomUUID().toString();
+            ClipData clip=ClipData.newPlainText("Repflow pairing key",pairingKey);
+            PersistableBundle meta=new PersistableBundle();
+            meta.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE,true);
+            meta.putString(CLIP_ID,id);
+            clip.getDescription().setExtras(meta);
+            getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+            clipId=id;clearAt=SystemClock.elapsedRealtime()+60000L;
+            timer.removeCallbacks(clearClip);timer.postDelayed(clearClip,60000L);
+            copyKey.setText("Copied · tap to copy again");
+        }catch(RuntimeException e){copyKey.setText("Copy failed · retry or type the key");}
+    }
+    // Android restricts clipboard access while Chrome is in front. Check only
+    // our random marker on return, without reading whatever the user copied.
+    private void clearCopiedKey(){
+        if(clipId==null)return;
+        clearAt=0;
+        if(!hasWindowFocus())return;
+        try{
+            ClipboardManager manager=getSystemService(ClipboardManager.class);
+            ClipDescription current=manager.getPrimaryClipDescription();
+            PersistableBundle meta=current==null?null:current.getExtras();
+            if(meta!=null&&clipId.equals(meta.getString(CLIP_ID)))manager.clearPrimaryClip();
+        }catch(RuntimeException ignored){ /* Android also expires clipboard data. */ }
+        clipId=null;timer.removeCallbacks(clearClip);
+        copyKey.setText("Copy pairing key");
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(focused&&clipId!=null&&SystemClock.elapsedRealtime()>=clearAt)clearCopiedKey();
+    }
     private boolean shortcut,pendingLaunch;
     @Override protected void onPostResume(){
         super.onPostResume();
@@ -182,8 +230,11 @@ public final class HealthActivity extends Activity {
         try{
             String code=HealthSync.pair(this,mask);
             paintSync();
-            pairText.setText("Enter this key once in Repflow. Keep it private. Return here to read it if needed.\n\n"+code.replaceAll("(.{4})(?!$)","$1 ")+"\n\nAfter pairing, return here to add the shortcut and enable daily refresh. If you lose the key, stop sync and pair again.");
-            first.setVisibility(View.VISIBLE);pairText.post(()->pairText.requestRectangleOnScreen(new android.graphics.Rect(0,0,pairText.getWidth(),pairText.getHeight())));
+            pairingKey=code;pairingId=HealthSync.id(this);
+            pairText.setText("Copy the key, then tap Continue and paste it into Repflow. Type it instead if your clipboard is shared.\n\n"+code.replaceAll("(.{4})(?!$)","$1 ")+"\n\nKeep this key private. Return here after pairing to add the shortcut.");
+            copyKey.setText("Copy pairing key");copyKey.setVisibility(View.VISIBLE);
+            first.setVisibility(View.VISIBLE);
+            first.post(()->body.requestRectangleOnScreen(new android.graphics.Rect(0,pairText.getTop(),body.getWidth(),first.getBottom())));
         }catch(Exception e){HealthSync.disable(this);paintSync();syncStatus.setText("Android Keystore unavailable. Use manual import.");}
         busy(false);
     }
@@ -285,7 +336,7 @@ public final class HealthActivity extends Activity {
         if(code==32)enableDaily();
     }
     private void busy(boolean running){
-        for(Button b:new Button[]{read,bio,pair,first,launch,daily,pin})b.setEnabled(!running);
+        for(Button b:new Button[]{read,bio,pair,copyKey,first,launch,daily,pin})b.setEnabled(!running);
         for(CheckBox c:choices)c.setEnabled(!running);
     }
     private void fetch(){

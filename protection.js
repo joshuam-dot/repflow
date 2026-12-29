@@ -177,7 +177,8 @@ function releaseNotes() {
     <h3>Check your training days</h3>
     <p>Review sleep and steps alongside your workouts. Recovery comparisons leave your lifting targets unchanged.</p>
     <div class="feature-grid">${btn('recovery-calendar','Recovery calendar','toolbtn')+btn('compare-days','Compare days','toolbtn')}</div>
-    <h3>Repflow Health 4</h3>
+    <h3>Repflow Health 4.1</h3>
+    <p>You can now copy the pairing key in the Android helper and paste it here during setup.</p>
     <p>Pair the Android helper once to refresh Samsung readings on launch. Add the Repflow Sync shortcut and use it for workouts. Daily background snapshots are optional.</p>
     ${btn('health-import','Set up Samsung Health','secondary wide')}
     <h3>Set up your phone</h3>

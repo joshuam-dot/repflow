@@ -130,8 +130,8 @@ function samsungPanel(){
     <p>In Samsung Health open Settings → Health Connect → App permissions. Allow Samsung Health to write your selected data. Open Samsung Health to sync.</p>
     ${phoneSync.controls()}
     <h3>Repflow Sync · optional</h3>
-    <p>Install the updated helper, select your categories and tap Pair for automatic sync. Enter its one-time key in your usual Chrome profile. Return to the helper to add Repflow Sync to your home screen.</p>
-    <a class="watch secondary wide" href="https://joshuam-dot.github.io/repflow/repflow-health.apk" download>Download Repflow Health 4 · APK</a>
+    <p>In Repflow Health, select your categories and tap Pair for automatic sync below Distance. Tap Copy pairing key, then Continue pairing in Repflow. Paste the key in your usual Chrome profile. Return to the helper to add the Repflow Sync shortcut.</p>
+    <a class="watch secondary wide" href="https://joshuam-dot.github.io/repflow/repflow-health.apk?v=4.1" download>Download Repflow Health 4.1 · APK</a>
     <p class="hint">Separate installation outside Google Play. Use the new shortcut for automatic imports. The original web icon opens your log without a new read. Optional daily refresh prepares an encrypted snapshot on supported phones. Android controls timing. Requiring unlock for every read disables background refresh.</p>
     <p class="hint">For manual import choose Read Health Connect and open the preview or save the encrypted file. Use the 16 digits from the helper. Keep the code private. Encrypted links may remain in Chrome history.</p>${metricReport()}<p class="hint">Optional data includes body weight, heart rate, sleep stages, active calories and distance. Availability varies by device.</p>
     <h3>Import files</h3><p>Select the helper JSON or unpack your Samsung Health personal data download and choose step_daily_trend and sleep CSV files. Choose sleep sessions, not stages.</p>
