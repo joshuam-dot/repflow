@@ -30,6 +30,7 @@ function gymDesk(){
   const check=(k,title)=>'<label class="checkbox"><input name="'+k+'" type="checkbox" '+(prefs[k]?'checked':'')+'>'+title+'</label>';
   modal('In the gym',`<p class="kicker">${esc(nameOfDay(day()))} · Week ${week()}</p>
     <div class="feature-grid">${btn('quick-start','Quick start','primary')+btn('blocked-now','Equipment busy','secondary')}</div>
+    ${btn('timed-home','Timed exercises · holds & carries','secondary wide')}
     <label>Finish by today · blank clears<input type="time" name="until" value="${time?new Date(time).toTimeString().slice(0,5):''}"></label>
     <p>Recalculates with time left, remaining sets and normal rest. Saved sets and pairs stay together. No unlogged set is marked done.</p>
     ${check('floorMode','Large controls and simplified set tracking')+check('swipe','Swipe left or right to switch lifts')+check('twoPeople','Alternate with a partner after each set')+check('restNotice','Rest notifications with lift details')}

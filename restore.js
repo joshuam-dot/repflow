@@ -39,6 +39,7 @@ function historyDiff(incoming){
   }
   const extra=[['drafts','unfinished sets'],['times','timers'],['accessories','accessories'],['routines','custom programs'],['revisions','prescriptions'],['steps','weight increments'],['choices','variations'],['goals','goals'],['links','shared targets'],['swaps','swaps'],['short','short sessions'],['seeds','starting loads'],['pairs','supersets'],['positions','week and day'],['split','active split'],['pendingMethods','set details']].filter(([k])=>JSON.stringify(left[k])!==JSON.stringify(right[k])).map(x=>x[1]);
   if(JSON.stringify(left.accessoryGroups||[])!==JSON.stringify(right.accessoryGroups||[]))extra.push('accessory groups');
+  if(JSON.stringify(left.timedExercises||[])!==JSON.stringify(right.timedExercises||[]))extra.push('timed exercises');
   return '<div class="plan-item"><b>Full restore · '+added+' added · '+changed+' changed · '+removed+' removed</b><p>Other changes · '+(extra.join(', ')||'none')+'</p>'+(diff.length?'<details><summary>Review individual lifts</summary>'+diff.join('')+'</details>':'')+'</div>';
 }
 function sessionGroups(history){

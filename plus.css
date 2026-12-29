@@ -84,3 +84,14 @@
 .saved-sets .textbutton,[data-action=correct-set]{min-height:42px;flex:none}
 #correct-working [role=alert]:empty{display:none}
 #correct-working [role=alert]{color:var(--orange)}
+.timed-work{margin:20px 0}
+.timed-row,.timed-heading,.timed-face>div{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.timed-row{width:100%;margin:10px 0;padding:14px;text-align:left;background:var(--panel);border:1px solid var(--border);border-radius:12px;overflow-wrap:anywhere}
+dialog .timed-row{background:var(--bg)}
+.timed-row small{display:block;color:var(--muted);margin-top:5px;font-size:12px}
+.timed-row>b{flex-shrink:0;color:var(--orange)}
+.timed-face{margin:14px 0;padding:16px;border:1px solid var(--border);border-radius:16px;background:var(--bg);text-align:center}
+#timed-clock{display:block;font-size:clamp(36px,11vw,53px);font-variant-numeric:tabular-nums;letter-spacing:-2px}
+#timed-clock.met{color:var(--green)}
+#timed-progress{display:block;width:100%;height:6px;margin:14px 0 18px}
+.timed-face button{flex:1;min-height:54px}

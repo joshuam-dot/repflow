@@ -158,6 +158,7 @@ function dashboard() {
       <div class="row heading"><h2>Exercises${btn('order',icon('repeat-2',16)+'Order','order-btn','Reorder exercises')}</h2><div class="progress"><span><strong>${done}</strong> / ${total} complete</span><progress max="${total}" value="${done}"></progress></div></div>
       ${!showSet && done && next>=0 ? btn('unfinished','Next up · '+esc(exercises[next].name),'nextup') : ''}
       <div class="lifts">${queueIndices(exercises).map(i=>card(exercises[i],i)).join('')}</div>
+      ${timedToday().length?'<section class="timed-work"><div class="row"><h3>Timed exercises</h3>'+btn('timed-home','Manage','textbutton')+'</div>'+timedRows()+'</section>':''}
       ${split()===3 && day()===2 && !exercises.some(e=>e.name==='Weighted Ab Crunch') ? btn('abs',icon('plus')+'Optional weighted ab crunch','optional') : ''}
       ${btn('add',icon('plus')+'Add accessory','add')}${btn('library',icon('book-open')+'Exercise library','secondary wide')}
       ${done===total || state.short?.[clockId()] ? btn('advance', 'Next workout '+icon('arrow-right'),'primary wide') : ''}
@@ -558,6 +559,9 @@ document.addEventListener('click',event=>{
     case 'growth':return growthDashboard();
     case 'cardio':return cardioHome();
     case 'intervals':return intervals();
+    case 'timed-home':return timedHome();
+    case 'new-timed':return newTimed();
+    case 'timed-set':return timedSet(i);
     case 'recovery-day':return recoveryDay();
     case 'journey':return journey();
     case 'load-tool':return loadTool();

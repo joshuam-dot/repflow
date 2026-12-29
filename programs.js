@@ -24,6 +24,7 @@ function planFields(data,clean,id,int,val) {
   }
   if(data.routines)clean.routines=cleanRoutines(data.routines);
   if(data.accessoryGroups)clean.accessoryGroups=cleanAccessoryGroups(data.accessoryGroups);
+  if(data.timedExercises)clean.timedExercises=cleanTimedExercises(data.timedExercises);
 }
 const accessoryKey=name=>name.trim().replace(/\s+/g,' ').toLowerCase();
 const validGroupItem=e=>typeof e?.name==='string'&&e.name.trim()&&e.name.length<=60&&

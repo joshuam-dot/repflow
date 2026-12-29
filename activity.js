@@ -1,5 +1,149 @@
 'use strict';
 const cardioTypes=['Run','Walk','Cycle','Row','Treadmill run','Treadmill walk','Mobility','Stretch'];
+// Timed efforts are measured in seconds. Keep them separate from rep-based lifts.
+function cleanTimedExercises(items){
+  const ids=new Set(),int=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
+  const load=v=>Number.isFinite(v)&&v>=0&&v<=2000;
+  const check=ok=>{if(!ok)throw Error('Invalid timed exercise');};
+  check(Array.isArray(items));
+  return items.map(({id,name,split,day,from,until,sets,seconds,kg,log})=>{
+    check(int(id,1,Number.MAX_SAFE_INTEGER)&&!ids.has(id)&&typeof name==='string'&&name.trim()&&name.length<=60);
+    ids.add(id);
+    check([3,6].includes(split)&&int(day,0,split-1)&&int(from,1,1000000)&&(until==null||int(until,from,1000001)));
+    check(int(sets,1,10)&&int(seconds,1,86400)&&load(kg)&&Array.isArray(log));
+    const counts=new Map();
+    return {id,name:name.trim(),split,day,from,until,sets,seconds,kg,log:log.map(({w,time,seconds,kg})=>{
+      check(int(w,from,(until??1000001)-1)&&int(seconds,1,86400)&&load(kg)&&int(time,1,8640000000000000));
+      counts.set(w,1+(counts.get(w)||0));check(counts.get(w)<=sets);
+      return {w,time,seconds,kg};
+    })};
+  });
+}
+function timedToday(){
+  return (state.timedExercises||[]).filter(x=>x.split===split()&&x.day===day()&&x.from<=week()&&(!x.until||week()<x.until));
+}
+function timedClock(slot,n){
+  try{
+    const cached=JSON.parse(sessionStorage.getItem(slot));
+    if(cached?.n===n&&Number.isSafeInteger(cached.start)&&cached.start>=0&&cached.start<=Date.now()&&Number.isSafeInteger(cached.elapsed)&&cached.elapsed>=0)return cached;
+  }catch{}
+  return {start:0,elapsed:0};
+}
+function timedStatus(x,saved){
+  const {start,elapsed}=timedClock('repflow.timed.'+x.id+'@'+week(),saved.length);
+  if(start)return 'Running';
+  if(elapsed)return 'Paused';
+  if(saved.length===x.sets)return 'Done';
+  return saved.length?'Next set':'Start';
+}
+function timedRows(){
+  return timedToday().map(x=>{
+    const saved=x.log.filter(r=>r.w===week()),total=saved.reduce((n,r)=>n+r.seconds,0);
+    return btn('timed-set:'+x.id,'<span><b>'+esc(x.name)+'</b><small>'+saved.length+' / '+x.sets+' sets · '+x.seconds+'s target'+(x.kg?' · '+weightText(x.kg):'')+(total?'<br>'+clockFormat(total*1000)+' logged':'')+'</small></span><b>'+timedStatus(x,saved)+'</b>','timed-row');
+  }).join('');
+}
+function timedHome(){
+  const rows=timedRows(),list=(state.timedExercises||[]).filter(x=>x.split===split()&&x.day===day());
+  modal('Timed exercises',`<p class="kicker">${esc(nameOfDay(day()))} · Week ${week()} · ${split()} days</p>
+    ${rows||'<p>Add a hold or carry to this training day. Timed sets have their own history and do not affect lift targets.</p>'}
+    ${btn('new-timed','Add timed exercise','primary wide')}
+    ${list.some(x=>x.log.length)?'<h3 class="spaced">History for this day</h3>'+list.filter(x=>x.log.length).map(x=>'<details class="checklist"><summary>'+esc(x.name)+' · '+x.log.length+' sets</summary>'+timedHistory(x)+'</details>').join(''):''}
+    <p class="hint">Saved sets are included in workout backups. Running stopwatches stay in this tab.</p>${btn('intervals','Interval timer','secondary wide')}`);
+}
+function timedHistory(x){
+  const weeks=[...new Set(x.log.map(r=>r.w))].sort((a,b)=>b-a);
+  return weeks.map(w=>'<p>W'+w+' · '+x.log.filter(r=>r.w===w).map(r=>r.seconds+'s'+(r.kg?' at '+weightText(r.kg):'')).join(' / ')+'</p>').join('');
+}
+function newTimed(){
+  modal('Add timed exercise',`<label>Exercise name<input name="title" required maxlength="60" placeholder="Plank, dead hang or carry"></label>
+    <div class="fields"><label>Sets${number('sets',3,1,10)}</label><label>Target seconds${number('seconds',30,1,86400)}</label></div>
+    <label>Total added weight (${unit()})${number('load',0,0,displayLoad(2000),.01)}</label>
+    <p class="hint">Use 0 for bodyweight. Repeats on ${esc(nameOfDay(day()))} from week ${week()} of your ${split()}-day plan.</p>
+    <label class="checkbox"><input type="checkbox" name="once">This workout only</label>${submit('Add to workout')}`,f=>{
+    const name=f.get('title').trim(),w=week(),until=f.has('once')?w+1:undefined;
+    if(!name)return $('#error').textContent='Enter an exercise name.';
+    const list=state.timedExercises||[];
+    if(list.some(x=>x.split===split()&&x.day===day()&&accessoryKey(x.name)===accessoryKey(name)&&Math.max(w,x.from)<Math.min(until??Infinity,x.until??Infinity)))
+      return $('#error').textContent='Already scheduled on this day. Use the existing timer or give this variation a distinct name.';
+    const before=structuredClone(state);
+    let id=Date.now();while(list.some(x=>x.id===id))id++;
+    (state.timedExercises??=[]).push({id,name,split:split(),day:day(),from:w,until,sets:+f.get('sets'),seconds:+f.get('seconds'),kg:inputLoad(+f.get('load')),log:[]});
+    save('Timed exercise added',before);
+    $('.timed-work [data-action="timed-set:'+id+'"]')?.scrollIntoView({block:'nearest'});
+  });
+}
+function timedSet(id,editing=-1){
+  const x=timedToday().find(x=>x.id===id);
+  if(!x)return timedHome();
+  const w=week(),saved=x.log.filter(r=>r.w===w),old=saved[editing];
+  const complete=saved.length>=x.sets,canTime=!old&&!complete;
+  const lastWeek=x.log.reduce((n,r)=>r.w<w?Math.max(n,r.w):n,0);
+  const best=x.log.filter(r=>r.w<=w&&r.kg===x.kg).reduce((n,r)=>Math.max(n,r.seconds),0);
+  const slot='repflow.timed.'+id+'@'+w;
+  let {start,elapsed}=canTime?timedClock(slot,saved.length):{start:0,elapsed:0};
+  const pending=old||canTime;
+  const title=old?'Edit set '+(editing+1):complete?'Completed':'Set '+(saved.length+1)+' of '+x.sets;
+  modal(x.name,`<div class="timed-heading"><b>${title}</b><span>Target · ${x.seconds}s</span></div>
+    ${canTime?`<div class="timed-face"><strong id="timed-clock" role="timer"></strong><progress id="timed-progress" max="${x.seconds}" value="0"></progress>
+      <div>${btn('timed-run','Start','primary')}${btn('timed-reset','Reset','secondary')}</div></div>
+      <p class="hint">Pause to review or enter seconds manually. The clock keeps running in this tab until paused. Nothing is logged automatically.</p>`:''}
+    ${pending?`<div class="fields"><label>Actual seconds${number('seconds',old?.seconds??'',1,86400)}</label><label>Total added ${unit()}${number('load',displayLoad(old?.kg??saved.at(-1)?.kg??x.kg),0,displayLoad(2000),.01)}</label></div>
+      ${submit(old?'Save correction':'Save timed set')}`:''}
+    ${old?btn('timed-set:'+id,'Cancel edit','textbutton wide'):saved.map((r,i)=>btn('edit-time:'+i,'Set '+(i+1)+' · '+r.seconds+'s · '+weightText(r.kg)+' · Edit','secondary wide')).join('')}
+    ${lastWeek?'<p>Last time · W'+lastWeek+' · '+x.log.filter(r=>r.w===lastWeek).map(r=>r.seconds+'s'+(r.kg?' at '+weightText(r.kg):'')).join(' / ')+'</p>':''}
+    ${best?'<p>Best at '+weightText(x.kg)+' · '+best+'s</p>':''}
+    ${btn('timed-home','Timed exercises & history','textbutton wide')}
+    ${!old&&!x.until?btn('retire-timed','Stop repeating','textbutton wide'):''}`,f=>{
+    if(!pending||start||!currentStorage([key]))return;
+    const before=structuredClone(state),seconds=+f.get('seconds'),kg=inputLoad(+f.get('load'));
+    if(old)Object.assign(old,{seconds,kg});
+    else{
+      const date=prefs.logDates?.[clockId()];
+      x.log.push({w,seconds,kg,time:date&&date<=dateKey()?+localDay(date):Date.now()});
+      try{sessionStorage.removeItem(slot)}catch{}
+    }
+    save(old?'Timed set corrected':'Set '+(saved.length+1)+' saved · '+seconds+'s',before);
+    $('.timed-work [data-action="timed-set:'+id+'"]')?.scrollIntoView({block:'nearest'});
+  });
+  if(!old)saved.forEach((r,i)=>$('[data-action="edit-time:'+i+'"]').onclick=()=>timedSet(id,i));
+  const retire=$('[data-action=retire-timed]');
+  if(retire)retire.onclick=()=>{
+    const end=w+Number(saved.length>0);
+    if(x.log.some(r=>r.w>=end))return $('#error').textContent='Later weeks have saved sets. Stop repeating after the last logged week.';
+    if(!confirm('Remove '+x.name+' from week '+end+' onward? Saved sets stay in history.'))return;
+    const before=structuredClone(state);x.until=end;
+    try{sessionStorage.removeItem(slot)}catch{}
+    save('Timed exercise retired',before);
+  };
+  if(!canTime)return;
+  const face=$('#timed-clock'),bar=$('#timed-progress'),run=$('[data-action=timed-run]');
+  const input=$('#dialog [name=seconds]'),saveButton=$('#dialog [type=submit]');
+  const time=()=>Math.max(0,elapsed+(start?Date.now()-start:0));
+  function paint(){
+    const ms=time();
+    face.textContent=clockFormat(ms);bar.value=ms/1000;
+    face.classList.toggle('met',ms>=x.seconds*1000);
+  }
+  function sync(){
+    input.disabled=saveButton.disabled=!!start;
+    run.textContent=start?'Pause':elapsed?'Resume':'Start';
+    input.value=!start&&elapsed?Math.floor(elapsed/1000):'';
+    paint();
+  }
+  function update(){
+    try{if(start||elapsed)sessionStorage.setItem(slot,JSON.stringify({n:saved.length,start,elapsed}));else sessionStorage.removeItem(slot)}catch{}
+    const badge=$('.timed-work [data-action="timed-set:'+id+'"]>b');
+    if(badge)badge.textContent=timedStatus(x,saved);
+    sync();
+  }
+  run.onclick=()=>{if(start){elapsed=time();start=0;}else start=Date.now();update();};
+  $('[data-action=timed-reset]').onclick=()=>{start=elapsed=0;update();};
+  sync();
+  const timer=setInterval(()=>{
+    if(!face.isConnected||!dialog.open)return clearInterval(timer);
+    if(start)paint();
+  },250);
+}
 function cardioHome(){
   const rows=prefs.activities||[],today=dateKey(),start=monday(today),goals=prefs.cardioGoals||{};
   const weekRows=rows.filter(x=>!x.planned&&x.date>=start&&x.date<=today&&cardioTypes.indexOf(x.type)<6);

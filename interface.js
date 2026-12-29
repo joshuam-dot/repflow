@@ -6,7 +6,7 @@ const toolRows=[
   ['body-plus','activity','Body progress'],['awards-plus','trophy','Awards & recap'],
   ['layout-plus','layers','Display & shortcuts'],['vault','circle-check','Security & backups']
 ];
-const extraPins=[...toolRows,['recovery-calendar','calendar-days','Recovery calendar'],['health-import','activity','Samsung Health'],['timer','timer','Timer'],['gallery','activity','Photos'],['weekly-coach','history','Review'],['plates','weight','Plates'],['meal-week','book-open','Meal planner']];
+const extraPins=[...toolRows,['timed-home','timer','Timed exercises'],['recovery-calendar','calendar-days','Recovery calendar'],['health-import','activity','Samsung Health'],['timer','timer','Timer'],['gallery','activity','Photos'],['weekly-coach','history','Review'],['plates','weight','Plates'],['meal-week','book-open','Meal planner']];
 const navRows=[['workout','dumbbell','Workout'],['program','calendar-days','Program'],['progress','chart-no-axes-combined','Progress'],['insights','activity','Insights'],['nutrition','book-open','Nutrition'],['hub','layers','More']];
 const screenLayouts={
   simple:['Simple','See the next set and your lifts first. Pinned tools and widgets stay saved.'],
