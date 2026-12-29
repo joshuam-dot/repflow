@@ -156,3 +156,8 @@ dialog label{overflow-wrap:anywhere}
  .heading h2{font-size:17px}
  .heading .progress{font-size:10px}
 }
+.sleep-entry{margin-top:14px}
+.sleep-entry>label{display:block;font-size:13px;font-weight:570}
+.sleep-entry .fields label{margin-top:0}
+.sleep-entry .textbutton{min-height:44px;padding:6px 0}
+.sleep-entry .hint{margin:0 0 10px;line-height:1.4}

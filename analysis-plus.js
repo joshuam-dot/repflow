@@ -302,7 +302,7 @@ function recoveryCalendar(selected=dateKey()){
     panel.innerHTML=`<div class="row"><h3>${esc(dayLabel(d))}</h3><b>${sets} sets${timed.length?' · '+timed.length+' timed':''}</b></div>
       <div class="reading-list"><span>Sleep</span><b>${sleepText}</b><span>Steps</span><b>${Number.isFinite(steps)?steps.toLocaleString('en-GB'):'—'}</b>
       <span>Resting heart rate</span><b>${heart}</b>${Number.isFinite(energy)?'<span>Energy</span><b>'+energy+'/4</b>':''}</div>
-      ${btn('day-steps',Number.isFinite(steps)?'Edit steps':'Add steps','secondary wide')}
+      <div class="feature-grid">${btn('day-sleep',Number.isFinite(sleep)?'Edit sleep':'Add sleep','secondary')}${btn('day-steps',Number.isFinite(steps)?'Edit steps':'Add steps','secondary')}</div>
       ${diff!=null?'<p>Resting rate · '+(diff>0?'+':'')+diff+' bpm vs '+avg+' bpm average from '+prior.length+' of the previous 28 days.</p>':Number.isFinite(rest)?'<p>Log 7 readings in the previous 28 days to compare resting rates.</p>':''}
       ${more.length?'<details class="checklist"><summary>More health readings</summary><p>'+more.map(k=>metricLabel(k,readings[k])).join(' · ')+'</p><p>Sleep stages and workout pulse are for the longest recorded sessions.</p></details>':''}
       ${lifts.map(r=>'<p><b>'+esc(r.name)+'</b><br>'+esc(summary(r))+'</p>').join('')}
@@ -310,6 +310,7 @@ function recoveryCalendar(selected=dateKey()){
       ${timed.join('')}
       ${!lifts.length&&!activities.length&&!timed.length?'<p>No training logged.</p>':''}`;
     panel.querySelector('[data-action=day-steps]').onclick=()=>editSteps(d,true);
+    panel.querySelector('[data-action=day-sleep]').onclick=()=>editSleep(d);
     if(scroll)panel.querySelector('.reading-list').scrollIntoView({block:'nearest'});
   }
   controls.forEach((b,i)=>b.onclick=()=>pick(days[i].d,true));

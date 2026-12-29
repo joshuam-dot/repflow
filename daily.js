@@ -88,20 +88,117 @@ function trackRest(e,extra=0) {
   remaining=s;timerUsed=true;deadline=Date.now()+s*1000;
   rememberTimer();tick();
 }
+// The diary and Samsung imports store hundredths of an hour. One minute
+// survives a round trip at that precision. Keep an untouched decimal exact.
+function sleepFields(value,required=false){
+  return `<div class="sleep-entry">
+    <label id="sleep-decimal">Sleep (decimal hours)<input name="sleep" type="number" inputmode="decimal" step=".01" min="0" max="24" value="${Number.isFinite(value)?value:''}" ${required?'required':''}></label>
+    <div class="fields" id="sleep-clock" hidden>
+      <label>Sleep hours<input name="sleepH" type="number" inputmode="numeric" min="0" max="24" placeholder="0" disabled></label>
+      <label>Minutes<input name="sleepM" type="number" inputmode="numeric" min="0" max="59" placeholder="0" disabled></label>
+    </div>
+    ${btn('sleep-format','Use hours & minutes','textbutton')}
+    <p id="sleep-preview" role="status" class="hint"></p>
+  </div>`;
+}
+function bindSleepFields(clock=false){
+  const form=dialog.querySelector('form'),fields=form.elements;
+  const decimal=fields.sleep,h=fields.sleepH,m=fields.sleepM,clear=fields.clearSleep;
+  const required=decimal.required,button=form.querySelector('[data-action=sleep-format]');
+  const preview=$('#sleep-preview'),original=decimal.value;
+  function splitHours(){
+    const minutes=Math.round(+decimal.value*60);
+    h.value=decimal.value===''?'':Math.floor(minutes/60);
+    m.value=decimal.value===''?'':minutes%60;
+  }
+  function update(){
+    const remove=!!clear?.checked;
+    $('#sleep-decimal').hidden=clock;
+    $('#sleep-clock').hidden=!clock;
+    button.textContent=clock?'Use decimal hours':'Use hours & minutes';
+    button.disabled=decimal.disabled=remove;
+    h.disabled=m.disabled=!clock||remove;
+    decimal.required=required&&!clock;
+    h.required=required&&clock&&m.value==='';
+    m.setCustomValidity('');
+    if(clock&&!remove){
+      const total=+h.value*60+(+m.value);
+      if(total>1440)m.setCustomValidity('Enter up to 24 hours in total.');
+      if(!h.value&&!m.value)decimal.value='';
+      else if(h.validity.valid&&m.validity.valid&&(decimal.value===''||Math.round(+decimal.value*60)!==total))
+        decimal.value=original!==''&&Math.round(+original*60)===total?original:round(total/60);
+    }
+    const blank=decimal.value===''&&!decimal.validity.badInput;
+    const valid=decimal.validity.valid&&h.validity.valid&&m.validity.valid;
+    const duration=dayMetricText('sleep',Math.round(+decimal.value*60));
+    preview.textContent=remove?'This removes only the sleep total for this date.':
+      blank&&!h.value&&!m.value&&!h.validity.badInput&&!m.validity.badInput?(required?'Enter your sleep duration.':'Leave blank to keep the saved reading.'):
+      !valid?(clock?'Use whole hours and 0–59 minutes, up to 24 hours total.':'Use 0–24 hours with up to two decimal places.'):
+      duration+' · '+decimal.value+' hours';
+    if(form.querySelector('#sleep-wake'))form.querySelector('[type=submit]').disabled=!remove&&(!valid||blank||decimal.value===original);
+  }
+  button.onclick=()=>{
+    const invalid=[decimal,h,m].find(input=>!input.disabled&&!input.validity.valid&&!input.validity.valueMissing);
+    if(invalid){invalid.reportValidity();return;}
+    clock=!clock;
+    if(clock)splitHours();else h.value=m.value='';
+    update();
+  };
+  decimal.oninput=h.oninput=m.oninput=update;
+  if(clear)clear.onchange=()=>{update();form.querySelector('[type=submit]').textContent=clear.checked?'Remove saved sleep':'Save sleep';};
+  if(clock)splitHours();
+  update();
+}
+function editSleep(on){
+  const old=foodDay(on).sleep;
+  modal('Sleep duration',`<h3 id="sleep-wake">Woke up · ${esc(dayLabel(on))} · ${esc(on)}</h3>
+    ${sleepFields(old)}
+    ${Number.isFinite(old)?'<label class="checkbox"><input type="checkbox" name="clearSleep"> Remove sleep for this date</label>':''}
+    <p class="hint">Enter zero for a sleepless night. Sleep stages and other readings stay unchanged.</p>
+    ${submit('Save sleep')}${btn('sleep-back','Back to calendar','textbutton wide')}`,async data=>{
+      if(!form.isConnected||!dialog.open||form.inert||$('#privacy-screen'))return;
+      if(on>dateKey()||$('#rf-conflict')||!currentStorage([foodKey])||foodDay(on).sleep!==old)
+        return $('#error').textContent='Your diary changed. Reopen the calendar to check the latest reading.';
+      const remove=data.has('clearSleep');
+      if(!remove&&!data.get('sleep'))return;
+      const entry={...foodDay(on)};
+      if(remove)delete entry.sleep;else entry.sleep=+data.get('sleep');
+      const revision=Date.now();
+      form.inert=true;
+      try{
+        const text=JSON.stringify({...food,days:{...food.days,[on]:entry},healthRevision:revision});
+        if(shieldActive())await queueDevice([[foodKey,text]]);else updateStored(foodKey,text);
+      }catch{
+        form.inert=false;
+        if(form.isConnected)$('#error').textContent='Could not save sleep. Check storage and any other Repflow windows.';
+        return;
+      }
+      food.days[on]=entry;food.healthRevision=revision;
+      render();
+      if(form.isConnected&&dialog.open&&!$('#privacy-screen'))recoveryCalendar(on);
+    });
+  const form=dialog.querySelector('form');
+  form.querySelector('[data-action=sleep-back]').onclick=()=>recoveryCalendar(on);
+  bindSleepFields(true);
+}
 function dailyCheck() {
-  const data=foodDay(dateKey());
-  modal('Daily check-in',`<p>${dayLabel(dateKey())} · saved on this device</p>
+  const on=dateKey(),data=foodDay(on),old=data.sleep;
+  modal('Daily check-in',`<p>Wake date · ${dayLabel(on)} · saved on this device</p>
     <label>First name · optional<input name="firstName" maxlength="24" value="${esc(prefs.firstName||'')}" placeholder="For your daily greeting"></label>
-    <label>Sleep last night (hours)${number('sleep',data.sleep??'',0,24,.01)}</label>
+    ${sleepFields(old,true)}
     ${[['energy','Energy',['Very low','Low','Average','High','Very high']],['sore','Soreness',['None','Mild','Moderate','High','Very high']]].map(([id,title,options])=>`<label>${title}<select name="${id}">${options.map((name,n)=>`<option value="${n}" ${(data[id]??2)===n?'selected':''}>${name}</option>`).join('')}</select></label>`).join('')}
     ${checkInExtras(data)}<p class="hint">A personal summary of sleep, energy and soreness. Stress and motivation count when provided. It never changes your weights or measures medical fitness.</p>${submit('Save check-in')}`,form=>{
+      if($('#privacy-screen')||!dialog.open)return;
+      if(dateKey()!==on||foodDay(on).sleep!==old||$('#rf-conflict')||!currentStorage([foodKey,coachKey]))return $('#error').textContent='Your date or diary changed. Reopen the check-in.';
       prefs.firstName=form.get('firstName').trim();storePrefs();
-      const today=foodDay(dateKey(),true);
+      const today=foodDay(on,true);
+      if(old!==+form.get('sleep'))food.healthRevision=Date.now();
       for(const k of ['sleep','energy','sore']) today[k]=+form.get(k);
       for(const k of ['stress','motivation'])today[k]=form.get(k)===''?null:+form.get(k);
       today.areas=muscles.map((_,i)=>form.get('sore'+i)===''?null:+form.get('sore'+i));
       if(saveFood()) {dialog.close();render();}
     });
+  bindSleepFields();
 }
 function readiness() {
   const d=foodDay(dateKey());

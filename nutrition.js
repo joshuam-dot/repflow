@@ -34,7 +34,7 @@ function nutritionPage() {
       ${!targets.kcal?'<p>Set your own daily targets, or just track totals.</p>':''}
       <div class="period">${btn('water:-250','−250 ml','toolbtn','Remove water',today.water<250)}${btn('water:250','+250 ml','toolbtn')}${btn('water:500','+500 ml','toolbtn')}${btn('water-edit','Edit','toolbtn')}</div></section>
       <section class="panel"><div class="line"><h2>Sleep & weight</h2>${btn('weigh',icon('pencil',16)+'Log','textbutton')}</div>
-      <div class="metrics"><div><strong>${today.sleep!=null?today.sleep+' h':'—'}</strong>Sleep</div><div><strong id="weigh-value">—</strong>Weight</div></div><p id="weekly-average"></p>
+      <div class="metrics"><div><strong>${Number.isFinite(today.sleep)?dayMetricText('sleep',Math.round(today.sleep*60)):'—'}</strong>Sleep</div><div><strong id="weigh-value">—</strong>Weight</div></div><p id="weekly-average"></p>
       ${btn('body-trends','Body trends','secondary wide')}</section>
       </div><div><section class="panel"><div class="line"><h2>Food diary</h2>${btn('food-add',icon('plus',16)+'Add food','textbutton')}</div>
       ${today.items.map((x,i)=>`<div class="line plan-item"><div><b>${esc(x.name)} × ${x.qty}</b>${x.timing?'<small> · '+esc(x.timing)+'</small>':''}<p>${round(x.kcal*x.qty)} kcal · ${round(x.protein*x.qty)} g protein</p></div>${btn('food-add:'+i,icon('pencil'),'icon','Edit food')}</div>`).join('')||'<p>Add a meal from its label or pick a saved food.</p>'}
@@ -53,20 +53,29 @@ async function weighSummary() {
   } catch {if($('#weekly-average')) $('#weekly-average').textContent='Body journal unavailable on this device.';}
 }
 async function logVitals() {
-  const on=diaryDate,entry=await journalStore('measurements','get',on),today=foodDay(on);
-  modal('Sleep & weight',`<p>${on} · weight also appears in your body journal.</p>
+  const on=diaryDate,entry=await journalStore('measurements','get',on),old=foodDay(on).sleep;
+  if($('#privacy-screen')||on!==diaryDate)return;
+  modal('Sleep & weight',`<p>Wake date · ${on} · weight also appears in your body journal.</p>
     <label>Weight (kg)<input name="weight" type="number" inputmode="decimal" step=".01" min=".01" max="2000" value="${entry?.values[0]??''}"></label>
-    <label>Sleep (hours)<input name="sleep" type="number" inputmode="decimal" step=".01" min="0" max="24" value="${today.sleep??''}"></label><p class="hint">Blank fields keep the previous values.</p>
+    ${sleepFields(old)}<p class="hint">Leave weight blank to keep the previous value.</p>
     ${submit('Save entry')}`,async data=>{
       try {
-        if(data.get('weight')) {
+        if(!form.isConnected||!dialog.open||$('#privacy-screen'))return;
+        if(foodDay(on).sleep!==old||$('#rf-conflict')||!currentStorage([foodKey]))return $('#error').textContent='Your diary changed. Reopen this entry.';
+        if(data.get('weight')&&+data.get('weight')!==entry?.values[0]) {
           const values=entry?.values||[null,null,null,null];values[0]=+data.get('weight');
           await journalStore('measurements','put',{date:on,values},on);
         }
-        if(data.get('sleep')) foodDay(on,true).sleep=+data.get('sleep');
+        if(!form.isConnected||!dialog.open||$('#privacy-screen'))return;
+        if(foodDay(on).sleep!==old||!currentStorage([foodKey]))return $('#error').textContent='Your diary changed. Reopen this entry before saving sleep.';
+        if(data.get('sleep')&&+data.get('sleep')!==old){
+          foodDay(on,true).sleep=+data.get('sleep');food.healthRevision=Date.now();
+        }
         saveDiary();
       } catch {journalError();}
     });
+  const form=dialog.querySelector('form');
+  bindSleepFields();
 }
 function foodPlan() {
   const current=foodDay(diaryDate).mode||food.mode;

@@ -37,7 +37,8 @@ function allowReplace(next,pack={}){
   const incoming=new Map(next.history.map(x=>[detailId(x,x.week),x.time]));
   const newer=state.history.filter(r=>!(incoming.get(detailId(r,r.week))>=r.time)).length;
   const newerDays=pack.nutrition&&Object.keys(food.days).some(d=>d>pack.created);
-  const newerHealth=pack.settings&&(prefs.healthRevision||0)>(pack.settings.healthRevision||0);
+  const newerHealth=pack.settings&&(prefs.healthRevision||0)>(pack.settings.healthRevision||0)||
+    pack.nutrition&&(food.healthRevision||0)>(pack.nutrition.healthRevision||0);
   const affected=unmatchedRecords(workoutInventory(state),workoutInventory(next));
   if(!newer&&!newerDays&&!newerHealth&&!affected.length)return true;
   return confirm('Older or incomplete copy. Local records may be lost or rolled back.\n'+
