@@ -99,7 +99,7 @@ function localQuestion(raw,movements){
   }else if(/sleep|recover|resting|fatigue/.test(q))answer=sleepComparison()+btn('sleep-report','Review recovery','secondary wide');
   else if(/protein|r\s*\d+|cheap|budget/.test(q))answer=proteinValue(Math.min(99999,Number(q.match(/r\s*(\d+)/)?.[1])||100));
   else if(/\beat\b|pantry|meal|hungry/.test(q))answer=stockIdeas()+btn('meal-auto','Plan meals','secondary wide');
-  else if(/three|six|split|3.day|6.day/.test(q))answer='<p>'+splitComparison()+'</p>';
+  else if(/three|six|split|3.day|6.day/.test(q))answer='<p>'+splitComparison()+'</p>'+btn('compare-splits','Compare splits by exercise','secondary wide');
   else if(/next month|focus|weak/.test(q)){
     answer='<p>'+esc(fatigueSummary()||'Review these gaps against your own targets.')+'</p>'+deficitList().map(x=>'<p>'+x.n+' · short by '+(x.goal-x.sets)+' sets</p>').join('')+blockReview();
   }else if(/access|replace|swap/.test(q)){

@@ -42,24 +42,90 @@ function trendProjection(item){
   const rate=(estimate(last)-estimate(first))/span;
   return [3,6,12].map(m=>{const kg=round(estimate(last)+rate*30.44*m);return m+'m · '+(kg>0&&kg<=2000?weightText(kg):'outside range');}).join(' / ');
 }
-function splitComparison(){
-  const data=[3,6].map(n=>{
-    const groups=new Map();
-    for(const r of state.history.filter(r=>r.split===n&&workingResult(r)&&!r.loadMode).sort((a,b)=>a.time-b.time)){
-      const key=JSON.stringify([r.name,r.gymId||'',prefs.configByResult?.[detailId(r,r.week)]||'']);
-      const value=logScore(workingResult(r));if(!value)continue;
-      if(!groups.has(key))groups.set(key,[]);
-      groups.get(key).push({value,d:dayOf(r)});
-    }
-    const rates=new Map();
-    for(const [k,rows] of groups){
-      const first=rows[0],last=rows.at(-1),days=msDays(first.d,last.d);
-      if(rows.length>=3&&days>=14)rates.set(k,percentChange(first.value,last.value)*28/days);
-    }
-    return rates;
-  });
-  const common=[...data[0].keys()].filter(k=>data[1].has(k));
-  return common.length?data.map((g,i)=>(i?6:3)+' days · '+averageOf(common.map(k=>g.get(k)))+'% per four weeks').join(' / ')+' · '+common.length+' matched exercise setups.':'Need the same exercise and setup on both splits with three logs over at least two weeks each.';
+// The same lift can appear more than once on a date, including via linked
+// accessories. Count one best ordinary set per setup, program and date.
+function splitSetups(position=0){
+  const groups=new Map(),today=dateKey(),gyms=new Map(),positions=new Set();
+  for(const r of state.history){
+    if(![3,6].includes(r.split)||r.loadMode||!Number.isFinite(new Date(r.time).getTime()))continue;
+    const date=dayOf(r);
+    if(date>today)continue;
+    const machine=recordedMachine(r),gym=r.gymId||'';
+    const key=JSON.stringify([r.name,r.muscle,gym,machine,!!r.perHand]);
+    if(gym&&!gyms.has(gym))gyms.set(gym,prefs.profiles.find(g=>g.key===gym)?.name||'Saved gym '+(gyms.size+1));
+    r.weights.forEach((kg,i)=>{
+      if(kg<=0||r.reps[i]<=0||r.methods?.[i])return;
+      positions.add(i+1);
+      if(position&&position!==i+1)return;
+      if(!groups.has(key)){
+        const label=[r.name,muscles[r.muscle],gyms.get(gym)||'No gym label',machine||'No machine label',r.perHand?'Per hand':'Standard load'].join(' · ');
+        groups.set(key,{key,label,3:new Map(),6:new Map()});
+      }
+      const dates=groups.get(key)[r.split],score=workingScore(kg,r.reps[i]);
+      const best=dates.get(date);
+      if(!best||score>best.score)dates.set(date,{date,r,i,score});
+    });
+  }
+  const setups=[...groups.values()].map(group=>{
+    const series=[3,6].map(n=>{
+      const rows=[...group[n].values()].sort((a,b)=>a.date.localeCompare(b.date));
+      const first=rows[0],last=rows.at(-1),days=first?msDays(first.date,last.date):0;
+      const rate=rows.length>=3&&days>=14?(last.score/first.score-1)*100*28/days:null;
+      return {n,rows,days,rate};
+    });
+    return {key:group.key,label:group.label,series,matched:series.every(x=>x.rate!=null)};
+  }).sort((a,b)=>Number(b.matched)-Number(a.matched)||a.label.localeCompare(b.label));
+  return {setups,positions:[...positions].sort((a,b)=>a-b)};
+}
+function splitComparison({setups}=splitSetups()){
+  const common=setups.filter(x=>x.matched);
+  if(!common.length)return 'Each split needs three logs on separate dates spanning at least 14 days for the same exercise and setup.';
+  return [3,6].map((n,i)=>n+' days · '+scoreChange(averageOf(common.map(x=>x.series[i].rate)))).join(' / ')+
+    ' per four weeks across '+common.length+' matched setup'+(common.length===1?'':'s')+'.';
+}
+function splitSeries({n,rows,days,rate},matched){
+  const top='<h3>'+n+'-day program</h3>';
+  if(!rows.length)return '<section class="day-metric">'+top+'<p>No eligible sets in this program.</p></section>';
+  const line=({date,r,i,score})=>`<div class="split-point"><b>${esc(date)} · W${r.week} D${r.day+1}</b>
+    <span>Set ${i+1} · ${esc(loggedSetText(r,i))}</span><small>Score ${displayLoad(score)}</small></div>`;
+  const note=rate==null?[rows.length<3?'Need '+(3-rows.length)+' more date'+(rows.length===2?'':'s'):'',days<14?'Need a 14-day span':''].filter(Boolean).join(' · '):
+    matched?scoreChange(round(rate))+' per four weeks':'Ready · waiting for the other split';
+  return `<section class="day-metric">${top}<p>${rows.length} training date${rows.length===1?'':'s'}${days?' · '+days+' day'+(days===1?'':'s')+' apart':''}<br><b>${note}</b></p>
+    ${line(rows[0])}
+    ${rows.length>2?'<details class="checklist"><summary>Between these dates · '+(rows.length-2)+'</summary>'+rows.slice(1,-1).map(line).join('')+'</details>':''}
+    ${rows.length>1?line(rows.at(-1)):''}</section>`;
+}
+function compareSplits(){
+  let data=splitSetups();
+  modal('Compare splits',`<p>Three vs six training days · all logged weeks through today.</p>
+    <label>Working set<select id="split-position"><option value="0">Best set each day</option>${data.positions.map(n=>'<option value="'+n+'">Set '+n+' only</option>').join('')}</select></label>
+    <p id="split-result" class="tip" role="status"></p>
+    <label id="split-picker">Exercise and setup<select id="split-setup"></select></label>
+    <div id="split-details"></div>
+    <details class="checklist"><summary>How this comparison works</summary>
+      <p>Each split needs at least three distinct dates spanning 14 days or more. Exercise name, muscle, gym, machine and per-hand setting must match. Unlabelled records can only match other unlabelled records.</p>
+      <p>Each date uses its highest score for the chosen set number or all positions. Score = weight × (1 + reps ÷ 30), capped at 15 reps. Assisted, zero-load, missed and special sets are excluded.</p>
+      <p>First-to-last percentage change × 28 ÷ elapsed days gives the four-week rate. Matched setups count equally. Different training periods can affect results. This doesn’t change your program or targets.</p></details>
+    ${btn('training-review','Training review','secondary wide')}`);
+  const position=$('#split-position'),picker=$('#split-setup');
+  function show(){
+    const item=data.setups[+picker.value];
+    $('#split-details').innerHTML=item?'<p class="split-label">'+esc(item.label)+'</p>'+item.series.map(x=>splitSeries(x,item.matched)).join(''):
+      '<p>No weighted working sets yet. Log a standard set with weight and reps to get started.</p>';
+  }
+  function draw(previous){
+    $('#split-result').textContent=splitComparison(data);
+    $('#split-picker').hidden=!data.setups.length;
+    picker.innerHTML=data.setups.map((x,i)=>'<option value="'+i+'" '+(x.key===previous?'selected':'')+'>'+(x.matched?'Matched':'Pending')+' · '+esc(x.label)+'</option>').join('');
+    show();
+  }
+  position.onchange=()=>{
+    const previous=data.setups[+picker.value]?.key;
+    data=splitSetups(+position.value);
+    draw(previous);
+  };
+  picker.onchange=show;
+  draw();
 }
 function blockReview(){
   const span=+prefs.reviewSpan||4,start=1+Math.floor((week()-1)/span)*span;
@@ -82,7 +148,7 @@ function trainingReview(){
     <p>${gaps.length?'Next week below your weekly targets · '+gaps.map(x=>x.n+' −'+(x.goal-x.sets)+' sets').join(' · '):'Set personal weekly targets in the muscle dashboard to check gaps.'}</p>
     ${btn('deload:'+w,'Preview a lighter week','secondary wide')+btn('accessory-lab','Review accessory plan','secondary wide')}</div>
     <h3>Block comparison</h3>${blockReview()}<label>Weeks per review${number('span',+prefs.reviewSpan||4,4,8)}</label>${submit('Update review interval')}
-    <h3 class="spaced">Three vs six days</h3><p>${splitComparison()}</p>
+    <h3 class="spaced">Three vs six days</h3><p>${splitComparison()}</p>${btn('compare-splits','Compare splits by exercise','secondary wide')}
     <h3>Progress by movement</h3><p>Heaviest rep-adjusted set over up to 12 logs. Score uses weight × (1 + reps ÷ 30), capped at 15 reps. Comparing progress cannot prove which exercise caused it.</p>
     ${list.filter(x=>x.latest).map(x=>`<details class="checklist"><summary>${esc(x.e.name)} · ${x.change==null?'First entry':x.change+'%'}${x.falling?' ↓':x.flat?' · flat':''}</summary>
     <p>${x.rows.length} entries · ${x.reason?'Latest reason · '+esc(x.reason)+'. '+missedAdvice(x.reason):x.falling?'Compare missed sets, machine and check-ins.':x.flat?'Review equipment steps or rotate a variation.':'Keep the current progression while it works.'}</p>
