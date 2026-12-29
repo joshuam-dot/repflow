@@ -2,7 +2,6 @@
 
 const foodKey='repflow.food.v1';
 const food={days:{},mode:'Maintenance',targets:{},meals:[],shopping:[]};
-try {Object.assign(food,JSON.parse(localStorage.getItem(foodKey)));}catch{}
 let diaryDate=dateKey();
 function foodDay(date,create=false) {
   if(create) food.days[date]??={items:[],water:0};

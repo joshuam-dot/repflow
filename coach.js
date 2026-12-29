@@ -3,7 +3,6 @@
 // Device preferences never enter the workout backup.
 const coachKey='repflow.coach.v1';
 const prefs={awake:false,sound:false,buzz:true,adaptive:false,profiles:[],gym:'',notes:{},dates:{},limits:{}};
-try { Object.assign(prefs,JSON.parse(localStorage.getItem(coachKey))); } catch {}
 function storePrefs() {
   try { return writeProfile(coachKey,prefs); }
   catch { toast('Device settings could not be saved');return false; }

@@ -4,7 +4,6 @@ const shieldFlag='repflow.shield.v1',auditKey='repflow.security.events';
 let deviceKey,deviceQueue=Promise.resolve(),devicePending=0,localError=false;
 const encryptedPrefix='rf-local-v1.';
 const rawValue=k=>{try{return localStorage.getItem(k);}catch{return null;}};
-const observed=new Map([coachKey,foodKey,'repflow.v1'].map(k=>[k,rawValue(k)]));
 const shieldActive=()=>rawValue(shieldFlag)==='on';
 function securityEvent(event){
   try{localStorage.setItem(auditKey,JSON.stringify([{event,time:Date.now()},...localList(auditKey,[])].slice(0,60)));}catch{}
@@ -33,7 +32,7 @@ function transactionalWrite(entries){
   try{for(const [k,v] of entries){const old=rawValue(k);updateStored(k,v);done.push([k,old]);}}
   catch(err){for(const [k,old] of done.reverse())updateStored(k,old);throw err;}
 }
-window.addEventListener('storage',ev=>{
+function syncWorkoutWindow(ev){
   if(ev.key==='repflow.v1'&&observed.get(ev.key)!==rawValue(ev.key)){
     if(!dialog.open&&storageOK&&!$('#rf-conflict')){
       try{const text=rawValue(key);state=validate(JSON.parse(text));observed.set(key,text);undoSnapshot=undefined;$('#toast').replaceChildren();render();return;}catch{}
@@ -41,7 +40,7 @@ window.addEventListener('storage',ev=>{
     conflictNotice();
   }
   if(ev.key===shieldFlag||ev.key==='repflow.converting'&&ev.newValue)conflictNotice();
-});
+}
 function deviceSecret(create=false){
   if(deviceKey)return deviceKey;
   deviceKey=(async()=>{

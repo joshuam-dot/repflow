@@ -161,7 +161,7 @@ function samsungPanel(){
   phoneSync.bind();
 }
 // A Chrome handoff can open another window beside the installed app.
-window.addEventListener('storage',async ev=>{
+async function syncProfileWindow(ev){
   if(!ev.newValue||![coachKey,foodKey].includes(ev.key))return;
   try{
     const k=ev.key,text=ev.newValue,src=JSON.parse(await decodedText(k,text));
@@ -175,7 +175,7 @@ window.addEventListener('storage',async ev=>{
     if(k===coachKey)refreshMass();
     if(!dialog.open)render();
   }catch{conflictNotice();}
-});
+}
 document.querySelector('#dialog').addEventListener('close',()=>{
   if(!dialog.open&&dialog.querySelector('[name=code],[name=pairKey],.health-scroll'))dialog.replaceChildren();
 });

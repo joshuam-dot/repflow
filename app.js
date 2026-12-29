@@ -13,6 +13,17 @@ const dialog = $('#dialog');
 const main = $('#main');
 let priorInstall=false;
 let state = fresh(), page = 'workout', filter = '', toastTimeout, storageOK = true;
+// Take the initial snapshot and start listening in one script. Another
+// window can reset a clock or save a set while earlier scripts are loading.
+let clockRun=readClock();
+const observed=new Map([coachKey,foodKey,key].map(k=>[k,rawValue(k)]));
+for(const [k,obj] of [[coachKey,prefs],[foodKey,food]]){
+  const raw=observed.get(k);
+  if(raw&&!raw.startsWith(encryptedPrefix))try{Object.assign(obj,JSON.parse(raw));}catch{}
+}
+window.addEventListener('storage',syncClockWindow);
+window.addEventListener('storage',syncProfileWindow);
+window.addEventListener('storage',syncWorkoutWindow);
 try {
   const saved = localStorage.getItem(key);
   if (saved) {

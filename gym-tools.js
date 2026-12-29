@@ -9,14 +9,13 @@ function readClock(){
   } catch {}
   return null;
 }
-let clockRun=readClock();
 // A reset in Chrome must also stop the installed app's copy of the clock.
-window.addEventListener('storage',event=>{
+function syncClockWindow(event){
   if(event.key!==clockKey||event.storageArea!==localStorage)return;
   clockRun=readClock();
   $('#helper [data-action="toggle-clock"]')?.closest('dialog').close();
   updateClocks();wakeScreen();
-});
+}
 const clockId=()=>split()+'-'+day()+'@'+week();
 const isRunning=()=>clockRun?.id===clockId();
 function writeClock() {
