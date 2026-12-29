@@ -118,12 +118,16 @@ function liftActions(e,i){
 }
 function progressionPanel(e){
   const saved=prefs.training?.[e.id]||{mode:'regular'},w=week()+Number(!!records(state,e.id,week()).current);
-  e=session(+e.id[2],w).find(x=>x.id===e.id)||e;
-  const previous=profileResult(e,records(state,e.id,w).previous,w),t=targetFor(e,previous,w);
+  const planned=session(+e.id[2],w).find(x=>x.id===e.id);
+  e=planned||e;
+  const view=planned?forecastLift(e,w):null;
+  const previous=view?.last??profileResult(e,records(state,e.id,w).previous,w);
+  const headline=view?[view.current||view.draft.length?view.status:'',view.label].filter(Boolean).join(' · '):'Off schedule';
+  const reason=!view?'This lift is not scheduled for this week.':view.current?'Already logged':view.target?.why||'Log a starting load to establish a baseline.';
   const trial=saved.weeks,history=state.history.filter(r=>r.id===e.id).sort((a,b)=>a.week-b.week);
   const before=history.filter(r=>r.week<saved.start).at(-1),during=history.filter(r=>r.week>=saved.start&&r.week<saved.start+trial).at(-1);
-  modal('Progression',`<h3>${esc(e.name)}</h3><p>W${w} · ${targetText(e,t)}</p>
-    <p class="tip">${previous?'W'+previous.week+' · '+summary(previous)+'<br>':''}${t?.why||'Log a starting load to establish a baseline.'}<br>Range ${range(e)} · step ${weightText(gearFor(e)?.step||e.step)}. The handbook uses the lowest completed working set. Drop and skipped sets are excluded.</p>
+  modal('Progression',`<h3>${esc(e.name)}</h3><p>W${w} · ${esc(headline)}</p>
+    <p class="tip">${previous?'W'+previous.week+' · '+summary(previous)+'<br>':''}${esc(reason)}<br>Range ${range(e)} · step ${weightText(gearFor(e)?.step||e.step)}. The handbook uses the lowest completed working set. Drop, extra and skipped sets are excluded.</p>
     ${trial?'<p>Trial W'+saved.start+'–'+(saved.start+trial-1)+' · '+(w>=saved.start+trial?'finished':'in progress')+'<br>Before · '+(before?summary(before):'No baseline')+'<br>Trial · '+(during?summary(during):'Awaiting results')+'</p>':''}
     <label>Method on this device<select name="mode">${Object.entries(ruleNames).map(([key,title])=>'<option value="'+key+'" '+(saved.mode===key?'selected':'')+'>'+title+'</option>').join('')}</select></label>
     <p class="tip" id="gradual-help">Reach ${e.high} reps on every set. Next time, only the first set goes up. Keep at least ${e.low} reps on heavier sets and ${e.high} on lighter ones to move one more set up. Increases stay within 10% and your equipment limits. Use two or more weighted sets.</p>

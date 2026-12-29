@@ -105,14 +105,50 @@ function forecastLift(e,w){
   const label=current?summary(current):target?.manual?'Review load':target?targetText(e,target):draft.length?'Continue saved sets':'Choose starting weight';
   return {current,last,draft,target,scheduled,status,label};
 }
-function previewNextWeek(){
+// Resolve the actual scheduled exercise, including a return from a temporary
+// variation. A linked accessory may have moved to a different training day.
+function followingWeek(e){
+  const w=week()+1,d=Number(e.id[2]),list=session(d,w);
+  let lift=list.find(x=>x.id===e.id);
+  if(!lift&&!e.from)lift=list.find(x=>!x.from&&x.slot===e.slot);
+  const group=state.links?.[e.id];
+  if(!lift&&e.from&&group){
+    for(let j=0;j<split()&&!lift;j++)
+      lift=session(j,w).find(x=>x.from&&state.links?.[x.id]===group);
+  }
+  const title='Week '+w;
+  if(!lift){
+    const patch=state.revisions?.filter(x=>x.id===e.id&&x.w<=w).sort((a,b)=>b.w-a.w)[0];
+    const status=e.from&&e.until<=w?(e.until===e.from+1?'This workout only':'Accessory retired'):
+      patch&&w<patch.w+patch.pause?'Paused':'Off schedule';
+    const text=status==='This workout only'?status+' · No repeat in week '+w:title+' · '+status;
+    return {d,text,short:text,why:''};
+  }
+  const {current,draft,target,label,status}=forecastLift(lift,w);
+  const dayIndex=Number(lift.id[2]);
+  const changed=lift.id!==e.id;
+  const location=changed?(e.from?'Linked · Day '+(dayIndex+1)+' · ':'')+lift.name:'';
+  const stateLabel=current||draft.length?status:'';
+  const text=[title,location,stateLabel,label].filter(Boolean).join(' · ');
+  const why=current?'':target?.why||'';
+  const brief=current?'Already logged':draft.length?status:label.length>64?'See set targets':label;
+  const short=[title,changed?(e.from?'Linked · Day '+(dayIndex+1):lift.name):'',brief].filter(Boolean).join(' · ');
+  return {lift,d:dayIndex,text,short,why};
+}
+function previewNextWeek(savedIndex=-1){
   const w=week()+1;
+  const saved=session()[savedIndex],next=saved?followingWeek(saved):null;
   const tabs=plans[split()].map((_,d)=>btn('preview-day:'+d,'<small>Day '+(d+1)+'</small>'+esc(nameOfDay(d)),'toolbtn'));
   modal('Week '+w+' preview',`
     <p class="hint">${split()}-day program · Targets update as you log. Previewing a day keeps your current workout open.</p>
     <div class="preview-days" role="group" aria-label="Training day">${tabs.join('')}</div>
     <div id="preview-lifts"></div>
-    ${btn('close','Done','secondary wide')}`);
+    ${saved?btn('back-to-saved','Back to saved lift','secondary wide return-saved'):btn('close','Done','secondary wide')}`);
+  if(saved)$('#dialog [data-action=back-to-saved]').onclick=()=>{
+    const i=session().findIndex(x=>x.id===saved.id);
+    if(w!==week()+1||i<0||!records(state,saved.id,week()).current)return dialog.close();
+    liftComplete(i);
+  };
   const buttons=[...dialog.querySelectorAll('.preview-days button')];
   function select(d){
     const id=split()+'-'+d+'@'+w,list=session(d,w),timed=timedToday(d,w);
@@ -122,7 +158,7 @@ function previewNextWeek(){
       const tags=[status,e.from?(e.until===e.from+1?'One time':e.from===w?'Weekly':'Weekly accessory'):state.swaps?.[e.slot+'@'+w]!=null?'One-time swap':'',
         !current&&loadRule(e,w).mode==='gradual'?'Gradual':'',!current&&prefs.later?.[id]?.includes(e.id)?'Later':''].filter(Boolean);
       const why=current?'Logged results. Targets reflect current settings.':target?.why||(draft.length?'Finish this lift to set the next target.':'Choose a load when you log this lift.');
-      return `<details class="preview-lift"><summary><b>${esc(e.name)}</b>
+      return `<details class="preview-lift"${e.id===next?.lift?.id?' open':''}><summary><b>${esc(e.name)}</b>
         ${tags.length?'<small>'+esc(tags.join(' · '))+'</small>':''}
         <strong>${esc(label)}</strong></summary>
         <p class="hint">${esc(why)}</p>
@@ -140,7 +176,9 @@ function previewNextWeek(){
       (timedRows.length?'<h3 class="spaced">Timed exercises</h3>'+timedRows.join(''):'');
   }
   buttons.forEach((b,d)=>b.onclick=()=>select(d));
-  select(day());
+  select(next?.d??day());
+  const focus=$('#preview-lifts details[open] summary');
+  if(focus){focus.focus({preventScroll:true});focus.scrollIntoView({block:'center'});}
 }
 function forecast() {
   const w=week()+1;
@@ -321,8 +359,7 @@ function logDialog(e,shortcut='') {
     recordRir(e,data);
     if(current) edited.time=current.time;
     afterLift(e,!!current);if(!current)celebrateSet(e);
-    const next=targetFor(e,records(state,e.id,week()).current,week()+1);
-    save(recordMessage(e,current)||'Week '+(week()+1)+' target · '+targetText(e,next),before);
+    save(recordMessage(e,current)||'Lift saved · '+followingWeek(e).short,before);
   });
   function toggle(fill=true) {
     const varying = $('#vary').checked;
@@ -353,8 +390,8 @@ function logDialog(e,shortcut='') {
 }
 function options(e, i) {
   const r = records(state,e.id,week());
-  const nextLift=(r.current&&session(day(),week()+1).find(x=>x.id===e.id))||e;
-  const next = targetFor(nextLift,r.current||r.previous,r.current?week()+1:week());
+  const next=r.current?followingWeek(e):null;
+  const target=r.current?null:targetFor(e,r.previous);
   const canSwap = e.choices?.length>1 && !draftSets(state,e,week()).length;
   modal(e.name,`
     <p>${muscles[e.muscle]} · ${countText(e)}</p>
@@ -363,7 +400,7 @@ function options(e, i) {
     ${!r.current?btn('train:'+i,icon('play',15)+'Track one set at a time','track-link'):''}
     ${state.history.some(item=>item.id===e.id)?btn('chart:'+i,icon('trending-up')+'View progress','textbutton wide'):''}
     ${r.previous?`<p>Week ${r.previous.week} · ${summary(r.previous)}</p>`:''}
-    ${next?`<p class="tip">${r.current?'Next week':'Target'} · ${targetText(nextLift,next)}<br>${next.why}</p>`:''}
+    ${next?`<p class="tip follow-week">${esc(next.text)}${next.why?'<br>'+esc(next.why):''}</p>`:target?`<p class="tip">Target · ${target.manual?'Review load':esc(targetText(e,target))}<br>${esc(target.why||'')}</p>`:''}
     ${!e.from ? btn('add:'+i,icon('plus')+'Add accessory to this exercise','secondary wide') : btn('remove:'+i,icon('trash-2')+'Retire accessory','danger wide')}
     ${canSwap?`<label>Default variation<select name="choice" ${r.current?'disabled':''}>${e.choices.map((n,j)=>`<option value="${j}" ${j===e.usual?'selected':''}>${n}</option>`).join('')}</select></label>${r.current?'<p class="hint">This lift is logged. Change variations in a new week.</p>':''}`:''}
     ${e.from?`<p class="tip">${e.until===e.from+1?'One workout':'Weekly'} · ${nameOfDay(day())} · since week ${e.from}. ${state.links?.[e.id]?'Progression shared across days.':'Targets use this accessory’s own working sets.'}</p>`:""}${coachFields(e)}
@@ -600,7 +637,7 @@ function hitLift(i,confirmed=''){
   logResult(state,e,day(),week(),target.parts?.map(x=>x.kg)??Array(e.sets).fill(target.kg),target.parts?.map(x=>x.reps)??Array(e.sets).fill(target.reps));
   if(target.parts?.[0]?.side)records(state,e.id,week()).current.methods=target.parts.map(p=>p.side);
   pulse();afterLift(e,false);celebrateSet(e);
-  return save(recordMessage(e)||'Target logged',before);
+  return save(recordMessage(e)||'Target logged · '+followingWeek(e).short,before);
 }
 function timerDialog() {
   modal('Rest timer',`<div id="clock"></div>
@@ -646,6 +683,7 @@ document.addEventListener('click',event=>{
     case 'hub':return toolsHub();
     case 'find-lift':return toolsHub(true);
     case 'week-preview':return previewNextWeek();
+    case 'saved-preview':if(e&&records(state,e.id,week()).current)return previewNextWeek(i);return;
     case 'progression-list':return progressionList();
     case 'busy':return busyEquipment();
     case 'measured-history':return measuredHistory();

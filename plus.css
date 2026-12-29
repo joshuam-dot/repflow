@@ -196,6 +196,14 @@ dialog .timed-row{background:var(--bg)}
 .preview-lift small{color:var(--muted);font-size:12px;font-weight:500}
 .preview-lift .set-grid{container-type:inline-size;margin-bottom:12px}
 .forecast [data-action=week-preview]{margin:4px 0 14px}
+.follow-week,#dialog h3{overflow-wrap:anywhere}
+button.follow-week{display:block;text-align:left;line-height:1.5;font-size:14px;margin:14px 0}
+#dialog button.follow-week{background:var(--warm);border:1px solid var(--border)}
+#dialog .return-saved{position:sticky;bottom:0;z-index:2;background:var(--panel);border:1px solid var(--orange);box-shadow:0 6px 0 6px var(--panel)}
+.follow-week small{display:flex;align-items:center;gap:2px;margin-top:5px;font-size:13px;font-weight:650}
+#toast{overflow-wrap:anywhere}
+#toast.undoable button{flex-shrink:0}
+.rf-light #toast:not(.record-toast) button{color:#ffb390}
 .set-comparison caption{color:var(--muted);text-align:left;padding:6px 3px 10px;font-size:13px}
 .set-comparison th:first-child{width:38px}
 .set-comparison td>span{display:none}

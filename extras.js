@@ -145,10 +145,12 @@ function toolsHub(liftsOnly=false){
   input.oninput();
 }
 function progressionList(){
+  const upcoming=new Set(session(day(),week()+1).map(e=>e.id));
   const rows=session().map((e,i)=>{
     const w=week()+Number(!!records(state,e.id,week()).current);
     const mode=loadRule(e,w).mode;
-    return btn('strategy:'+i,esc(e.name)+'<br>W'+w+' · '+esc(ruleNames[mode]||ruleNames.regular),'secondary wide');
+    const label=w>week()&&!upcoming.has(e.id)?'Off schedule':ruleNames[mode]||ruleNames.regular;
+    return btn('strategy:'+i,esc(e.name)+'<br>W'+w+' · '+esc(label),'secondary wide');
   });
   modal('Progression by lift','<p>'+esc(nameOfDay(day()))+' · Choose a lift to review its next target and method. Select Gradual to increase one set at a time. Changes only apply after you save.</p>'+
     (rows.join('')||'<p>No lifts on this day.</p>')+btn('rules','How targets work','textbutton wide'));

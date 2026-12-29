@@ -23,8 +23,8 @@ function rateLift(e,i,j) {
   persistTraining();render();
   if(dialog.open) liftComplete(i);
   else {
-    const t=targetFor(e,r,week()+1);
-    toast('Next · '+targetText(e,t)+' · '+t.why);
+    const next=followingWeek(e);
+    toast(next.short+(next.why&&next.short.length+next.why.length<92?' · '+next.why:''));
   }
 }
 function gymProfile() { return prefs.profiles.find(g=>g.key===prefs.gym); }

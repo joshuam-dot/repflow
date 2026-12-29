@@ -258,13 +258,13 @@ function liftComplete(index) {
   const e=exercises[index];
   const result=records(state,e.id,week()).current;
   const next=nextExercise();
-  const target=targetFor(e,result,week()+1);
+  const plan=followingWeek(e);
   modal('Lift saved',`${liveTop(e,index)}
     ${milestoneLabel(e,true)}
     <h3 class="spaced">${esc(e.name)}</h3><p>${summary(result)}</p>
     ${measuredRestLines(result)}
     <h3>How did it feel?</h3>${ratingRow(e,index,true)}
-    <p class="tip">Week ${week()+1} · ${targetText(e,target)}</p>
+    ${btn('saved-preview:'+index,'<span>'+esc(plan.text.length>130?plan.short:plan.text)+'</span><small>Preview week '+icon('chevron-right',15)+'</small>','tip follow-week wide')}
     ${next<0?btn('recap','Workout summary','primary wide'):btn('train:'+next,'Next · '+esc(exercises[next].name),'primary wide')}
     ${btn('compare-saved:'+index,'Compare sets at the same weight','secondary wide')}
     ${extraSetButton(result,index,true)}${btn('log:'+index,'Edit saved lift','secondary wide')}`);
