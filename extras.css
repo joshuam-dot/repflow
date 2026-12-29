@@ -5,7 +5,7 @@
 .checklist summary{font-weight:600;cursor:pointer;color:#dadbe0}
 .checklist label,.edit-set label{display:block;font-size:13px;margin:12px 0}
 .set-status{background:var(--panel);display:flex;justify-content:space-between;gap:8px;align-items:center;position:sticky;top:-1px;z-index:5;font-size:12px;padding:8px 0}
-dialog.focused form>:not(.live-inputs,.live-target,.previous-set,.live-save,.setheading,.set-status,#rest-strip,.plan-item,#error,[data-action="correct-set"],.resume-note){display:none}
+dialog.focused form>:not(.live-inputs,.live-target,.previous-set,.live-save,.setheading,.set-status,#rest-strip,#measured-rest,.plan-item,#error,[data-action="correct-set"],.resume-note){display:none}
 dialog.focused .stepper input{font-size:24px;min-height:68px}
 dialog.focused .live-save button{min-height:58px}
 dialog.focused .live-inputs{margin:20px 0}

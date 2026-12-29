@@ -133,6 +133,7 @@ function logResult(state, ex, day, week, weights, reps, hold = false) {
   if(typeof stampResult==='function')stampResult(entry,pos<0?null:state.history[pos]);
   if(pos<0&&typeof loadRule==='function' && loadRule(ex,week).mode==='assisted')entry.loadMode='assisted';
   if(pos>=0&&state.history[pos].loadMode)entry.loadMode=state.history[pos].loadMode;
+  if(pos>=0&&state.history[pos].restBefore)entry.restBefore=state.history[pos].restBefore.slice(0,reps.length);
   if (pos < 0) state.history.push(entry);
   else state.history[pos] = entry;
 }
@@ -141,6 +142,7 @@ function draftSets(state,ex,week) {
   return state.drafts?.[ex.id+'@'+week] || [];
 }
 function clearDraft(state,ex,week) {
+  if(state.draftRest)delete state.draftRest[ex.id+'@'+week];
   if(state.pendingMethods)delete state.pendingMethods[ex.id+'@'+week];
   if (!state.drafts) return;
   delete state.drafts[ex.id+'@'+week];

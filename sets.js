@@ -13,6 +13,10 @@ function extendedSummary(r) {
     return m?.kind==='skip'||m?.kind==='sides'?label:(label?label+' ':'')+displayLoad(kg)+' × '+r.reps[i];
   }).join(' · ');
 }
+function validRests(value,count){
+  if(!Array.isArray(value)||value.length>count||value.some((s,i)=>s!==null&&(!i||!Number.isInteger(s)||s<1||s>1800)))throw Error('Invalid measured rest');
+  return value.slice();
+}
 function validMethods(value,count) {
   if(!Array.isArray(value)||value.length>count)throw Error('Invalid method count');
   return value.map(m=>{
@@ -69,8 +73,19 @@ function storeLiveSet(e,data) {
   const kind=data.get('method'),k=detailId(e),n=draftSets(state,e,week()).length;
   const methods=state.pendingMethods?.[k]||[];
   if(kind==='skip'){(prefs.skipWhy??={})[k+'-'+n]=data.get('skipWhy');storePrefs();}
+  const rests=state.draftRest?.[k]||[],saved=draftSets(state,e,week());
+  const ordinary=straightRest(e)&&!method&&reps>0;
+  if(ordinary&&restSample?.saved===saved&&restSample.seconds&&saved.at(-1)?.[1]&&!methods[n-1]){
+    while(rests.length<n)rests.push(null);
+    rests[n]=restSample.seconds;
+  }
   methods[n]=method;
   const finished=trackSet(state,e,day(),week(),kg,reps,data.has('hold'));
+  restSample=ordinary&&!finished?{saved:draftSets(state,e,week()),at:Date.now()}:null;
+  if(rests.some(Boolean)){
+    if(finished)records(state,e.id,week()).current.restBefore=rests;
+    else (state.draftRest??={})[k]=rests;
+  }
   if(finished){
     if(methods.some(Boolean))records(state,e.id,week()).current.methods=methods;
     if(state.pendingMethods)delete state.pendingMethods[k];
@@ -123,6 +138,10 @@ function correctWorkingSet(e,index,saved,position){
       const methods=Array.from(saved,(_,i)=>state.pendingMethods?.[k]?.[i]??null);
       methods[n]=entry.method;
       saved[n]=[entry.kg,entry.reps];
+      if(entry.method||!entry.reps){
+        const rests=state.draftRest?.[k];
+        if(rests)for(const i of [n,n+1])if(rests[i])rests[i]=null;
+      }
       if(methods.some(Boolean))(state.pendingMethods??={})[k]=methods;
       else if(state.pendingMethods)delete state.pendingMethods[k];
       if(data.get('method')==='skip')(prefs.skipWhy??={})[k+'-'+n]=data.get('skipWhy');

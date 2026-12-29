@@ -86,6 +86,41 @@ function previousSetLine(e,previous,n) {
   const result=liveSetText(e,kg,reps,previous.loadMode==='assisted',m);
   return '<p class="previous-set">Last time · W'+esc(String(previous.week))+' · Set '+(n+1)+'<strong>'+esc(result)+'</strong></p>';
 }
+// Stop at the Start tap. The time between saves includes lifting.
+let restSample=null;
+function straightRest(e){
+  return prefs.measureRest&&!prefs.twoPeople&&!state.pairs?.[e.id]&&!prefs.circuits?.[clockId()]?.includes(e.id);
+}
+function bindMeasuredRest(e,saved){
+  const slot=$('#measured-rest'),sample=restSample;
+  if(!sample||sample.saved!==saved||!straightRest(e)||!saved.at(-1)?.[1]||state.pendingMethods?.[detailId(e)]?.[saved.length-1]){
+    restSample=null;return;
+  }
+  slot.hidden=false;
+  if(sample.seconds){
+    slot.innerHTML='<div class="row"><strong>Rest · '+clockFormat(sample.seconds*1000)+'</strong>'+btn('undo-start','Undo start','textbutton')+'</div>';
+    slot.querySelector('button').onclick=()=>{delete sample.seconds;bindMeasuredRest(e,saved);};
+    return;
+  }
+  slot.innerHTML=btn('begin-measured','Start set '+(saved.length+1)+' · end rest','secondary wide');
+  slot.querySelector('button').onclick=()=>{
+    const seconds=Math.floor((Date.now()-sample.at)/1000);
+    if(seconds<1||seconds>1800||sample!==restSample){
+      restSample=null;slot.textContent='Rest outside 1s–30 min. Log your set as usual.';return;
+    }
+    sample.seconds=seconds;skipRest();bindMeasuredRest(e,saved);
+  };
+}
+function measuredRestLines(r){
+  return (r.restBefore||[]).map((s,i)=>s&&r.reps[i]&&r.reps[i-1]&&!r.methods?.[i]&&!r.methods?.[i-1]?
+    '<p>Set '+(i+1)+' · '+clockFormat(s*1000)+' rest · '+r.reps[i]+' reps</p>':'').join('');
+}
+function measuredHistory(){
+  const rows=state.history.filter(r=>r.split===split()&&measuredRestLines(r)).sort((a,b)=>b.time-a.time).slice(0,20);
+  modal('Measured rest','<p>Last 20 lifts with recorded rests in this program. Each rest ends when you tap Start set.</p>'+
+    (rows.length?rows.map(r=>'<h3 class="spaced">'+esc(r.name)+' · W'+r.week+'</h3>'+measuredRestLines(r)).join(''):'<p>No measured rests yet.</p>')+
+    btn('gym-desk','Back to gym controls','secondary wide'));
+}
 function train(index) {
   const e=session()[index];
   if(!e || records(state,e.id,week()).current) return recap();
@@ -103,6 +138,7 @@ function train(index) {
     ${exerciseTools(e,true)}${exerciseHint(e)}
     ${milestoneLabel(e)}
     <div class="setheading"><h3>Set ${n+1} of ${e.sets}</h3><div class="set-dots" aria-hidden="true">${Array.from({length:e.sets},(_,j)=>'<i class="'+(j<n?'finished':j===n?'active':'')+'"></i>').join('')}</div></div>
+    <div id="measured-rest" hidden></div>
     ${previousSetLine(e,previous,n)}
     ${target?`<p class="live-target">Target · ${esc(liveSetText(e,target.kg,target.reps,target.assisted,target.side))}${target.manual?" · check equipment":""}</p>`:''}
     <div class="live-inputs">${stepInput('kg',(loadRule(e,week()).mode==='assisted'?'Assistance':eachLabel(e))+' ('+unit()+')',entryLoad(e,kg),entryLoad(e,2000),entryLoad(e,gearFor(e)?.step||e.step))}${stepInput('reps',e.name==='Dumbbell Lunges'?'Reps per leg':'Reps',reps,999,1)}</div>
@@ -144,6 +180,7 @@ function train(index) {
   dialog.classList.toggle('one-hand',!!prefs.oneHand);
   dialog.classList.toggle('immersive',!!prefs.full);
   setFloor(e,index,target);
+  bindMeasuredRest(e,saved);
   $('#auto-rest').onchange=event=>setLiftRest(e,event.target.value);
   for(const button of dialog.querySelectorAll('.stepper button')) {
     button.onclick=()=>{
@@ -155,6 +192,8 @@ function train(index) {
   for(const input of dialog.querySelectorAll('.stepper input')) input.onfocus=()=>input.select();
   if(n) $('dialog [data-action="undo-set"]').onclick=()=>{
     saved.pop();state.pendingMethods?.[detailId(e)]?.pop();
+    restSample=null;
+    state.draftRest?.[detailId(e)]?.splice(saved.length);
     if(!saved.length) clearDraft(state,e,week());
     skipRest();persistTraining();render();train(index);
   };
@@ -170,6 +209,7 @@ function liftComplete(index) {
   modal('Lift saved',`${liveTop(e,index)}
     ${milestoneLabel(e,true)}
     <h3 class="spaced">${esc(e.name)}</h3><p>${summary(result)}</p>
+    ${measuredRestLines(result)}
     <h3>How did it feel?</h3>${ratingRow(e,index,true)}
     <p class="tip">Week ${week()+1} · ${targetText(e,target)}</p>
     ${next<0?btn('recap','Workout summary','primary wide'):btn('train:'+next,'Next · '+esc(exercises[next].name),'primary wide')}

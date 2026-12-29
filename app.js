@@ -450,8 +450,8 @@ function validate(data) {
     if(typeof slot!=='string' || !id.startsWith(slot+'-a') || (until!=null && !int(until,from))) throw Error('Invalid accessory');
     return {id,slot,name,muscle,sets,low,high,step,from,until,...(startKg!=null?{startKg}:{})};
   });
-  clean.history=data.history.map(({id,name,muscle,day,week,split,weights,reps,hold,time,rating,rir,methods,loadMode,gymId})=>({
-    id,name,muscle,day,week,split,weights,reps,hold:!!hold,time,...(typeof gymId==='string'&&/^\d{1,20}$/.test(gymId)?{gymId}:{}),...(loadMode==="assisted"?{loadMode}:{}),...(ratings.includes(rating)?{rating}:{}),...(int(rir,0,5)?{rir}:{}),...(methods?{methods:validMethods(methods,reps.length)}:{})
+  clean.history=data.history.map(({id,name,muscle,day,week,split,weights,reps,hold,time,rating,rir,methods,loadMode,gymId,restBefore})=>({
+    id,name,muscle,day,week,split,weights,reps,hold:!!hold,time,...(typeof gymId==='string'&&/^\d{1,20}$/.test(gymId)?{gymId}:{}),...(loadMode==="assisted"?{loadMode}:{}),...(ratings.includes(rating)?{rating}:{}),...(int(rir,0,5)?{rir}:{}),...(methods?{methods:validMethods(methods,reps.length)}:{}),...(restBefore!=null?{restBefore:validRests(restBefore,reps.length)}:{})
   }));
   planFields(data,clean,id,int,val);
   for(const [key,sets] of Object.entries(data.drafts || {})) {
@@ -463,6 +463,7 @@ function validate(data) {
         sets.some(set=>!Array.isArray(set)||set.length!==2||!val(set[0])||!int(set[1],0,999))) throw Error('Invalid sets');
     clean.drafts ??= {};
     clean.drafts[key]=sets;
+    if(data.draftRest?.[key]!=null)(clean.draftRest??={})[key]=validRests(data.draftRest[key],sets.length);
     if(data.pendingMethods?.[key])(clean.pendingMethods??={})[key]=validMethods(data.pendingMethods[key],sets.length);
   }
   for(const [field,check] of [

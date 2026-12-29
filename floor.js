@@ -35,19 +35,24 @@ function gymDesk(){
     <p>Recalculates with time left, remaining sets and normal rest. Saved sets and pairs stay together. No unlogged set is marked done.</p>
     ${check('floorMode','Large controls and simplified set tracking')+check('swipe','Swipe left or right to switch lifts')+check('twoPeople','Alternate with a partner after each set')+check('restNotice','Rest notifications with lift details')}
     <p class="hint">Notifications can appear on your lock screen. Keep Repflow running. Android may delay alerts in the background.</p>
+    ${check('measureRest','Measure rest between straight sets')}
+    <p class="hint">After saving a set, tap Start set just before lifting again. Rest seconds save with the next set and go into workout backups. Reloading ends an open measurement. Skips, special sets, pairs, circuits and partner mode are excluded.</p>
     ${submit('Save gym controls')}
+    ${btn('measured-history','Measured rest history','secondary wide')}
     <details class="checklist"><summary>Weight entry & machine settings</summary>${list.map((e,i)=>btn('lift-config:'+i,esc(e.name),'secondary wide')).join('')}</details>
     <details class="checklist"><summary>Partner log · ${g.length} sets</summary><p>Separate local log. Excluded from your progress and uploads.</p>${g.slice(-50).reverse().map(x=>'<p>'+esc(x.date)+' · '+esc(x.name)+' · '+weightText(+x.kg)+' × '+Number(x.reps)+'</p>').join('')}</details>`,async f=>{
       const text=f.get('until'),end=text?+new Date(dateKey()+'T'+text):null;
       if(text&&(!end||end<Date.now()))return $('#error').textContent='Choose a later time today or clear the time.';
       let notify=false;
       if(f.has('restNotice')&&notificationCapable())try{notify=await Notification.requestPermission()==='granted';}catch{}
-      for(const k of ['floorMode','swipe','twoPeople'])prefs[k]=f.has(k);
+      for(const k of ['floorMode','swipe','twoPeople','measureRest'])prefs[k]=f.has(k);
+      if(!prefs.measureRest||prefs.twoPeople)restSample=null;
       prefs.restNotice=notify;(prefs.leaveBy??={})[clockId()]=end?{day:dateKey(),end}:null;
       storePrefs();dialog.close();render();toast(f.has('restNotice')&&!notify?'Notifications unavailable. Other controls saved.':'Gym controls saved');
   });
   $('[data-action=quick-start]').onclick=()=>{const i=nextExercise();if(i<0)return $('#error').textContent='Nothing else fits. Check the finish time or choose a lift manually.';startClock();train(i);dialog.classList.add('floor-mode','immersive');quickTracking=true;};
   $('[data-action=blocked-now]').onclick=blockedNow;
+  $('[data-action=measured-history]').onclick=measuredHistory;
 
 }
 function blockedNow(){
