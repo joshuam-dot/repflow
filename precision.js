@@ -120,6 +120,45 @@ function quickActual(i,miss){
   const input=$('#dialog [name=rep'+(e.sets-1)+']');
   input.value=miss?'':Math.min(999,+input.value+1);input.focus();input.select();
 }
+// The whole-lift form handles ordinary work sets only. Keep any extra
+// sets out of the new prescription and never coerce special sets to ordinary.
+function quickRepeat(r,count){
+  if(r.weights.length<count||r.weights.some((kg,i)=>i<count?
+    r.methods?.[i]||!r.reps[i]:r.methods?.[i]?.kind!=='extra'))return null;
+  return {...r,methods:null,weights:r.weights.slice(0,count),reps:r.reps.slice(0,count)};
+}
+function copyInputs(host,selector,apply,refresh){
+  const form=dialog.querySelector('form'),hadDraft=!!localList(entryKey,{})[form.dataset.unsent];
+  const inputs=[...dialog.querySelectorAll(selector)],field=inputs[0];
+  const before=inputs.map(el=>el.type==='checkbox'?el.checked:el.value);
+  const changed=()=>field.dispatchEvent(new Event('input',{bubbles:true}));
+  apply();changed();
+  const note=document.createElement('div');note.className='copy-feedback';
+  note.innerHTML='<span role="status">Copied · review before saving</span><button class="textbutton" type="button">Undo copy</button>';
+  host.querySelector('.copy-feedback')?.remove();host.append(note);
+  const clear=()=>{note.remove();form.removeEventListener('input',clear);form.removeEventListener('reset',clear);};
+  form.addEventListener('input',clear);
+  form.addEventListener('reset',clear);
+  note.scrollIntoView({block:'nearest'});
+  note.querySelector('button').onclick=()=>{
+    inputs.forEach((el,i)=>{if(el.type==='checkbox')el.checked=before[i];else el.value=before[i];});
+    refresh();changed();
+    if(!hadDraft)forgetForm();
+  };
+}
+function bindQuickRepeat(e,source,toggle){
+  $('#same').insertAdjacentHTML('beforebegin','<div id="copy-lift">'+btn('reuse','Use W'+source.week+' result · '+summary(source),'reuse')+'</div>');
+  const box=$('#copy-lift');
+  box.querySelector('button').onclick=()=>copyInputs(box,'#same input,#vary,.setlist input',()=>{
+    $('#vary').checked=new Set(source.weights).size>1;
+    $('#same input').value=entryLoad(e,source.weights[0]);
+    toggle();
+    source.weights.forEach((kg,i)=>{
+      $('#dialog [name=kg'+i+']').value=entryLoad(e,kg);
+      $('#dialog [name=rep'+i+']').value=source.reps[i];
+    });
+  },toggle);
+}
 function fillSides(m){
   const select=$('#dialog [name=method]');select.value=m?.kind||'';select.onchange();
   if(m?.kind==='sides'){
@@ -127,15 +166,36 @@ function fillSides(m){
     for(const name of ['left','right','lr','rr'])$('#dialog [name='+name+']').value=name.length>2?displayLoad(m[name]):m[name];
   }
 }
-function liveShortcuts(e,n,saved,target){
-  if($('#dialog .resume-note'))return;
-  if(target?.side&&!target.manual)fillSides(target.side);
-  const copy=$('#repeat-set');
-  if(copy)copy.onclick=()=>{
-    fillSides(state.pendingMethods?.[detailId(e)]?.[n-1]);
-    $('#live-kg').value=entryLoad(e,saved[n-1][0]);$('#live-reps').value=saved[n-1][1];
-    $('#live-kg').dispatchEvent(new Event('input',{bubbles:true}));
+function liveShortcuts(e,n,saved,target,previous){
+  if(!$('#dialog .resume-note')&&target?.side&&!target.manual)fillSides(target.side);
+  const box=$('#copy-sets'),details=$('#dialog details.set-extra'),method=$('#dialog [name=method]');
+  const focus=active=>{
+    dialog.classList.toggle('focused',active);
+    $('#dialog [data-action=minimal]').textContent=active?'Full view':'Focus';
   };
+  method.form.addEventListener('reset',()=>queueMicrotask(()=>{
+    if(!method.isConnected)return;
+    details.open=false;
+    if(target?.side&&!target.manual)fillSides(target.side);
+    focus(!!prefs.focusMode&&!method.value);
+  }));
+  function offer(id,title,kg,reps,m){
+    if(!reps||['extra','skip','fail'].includes(m?.kind)||m?.kind==='sides'&&(!m.lr||!m.rr))return;
+    const button=document.createElement('button');
+    button.type='button';button.className='textbutton';button.id=id;button.textContent=title;
+    box.append(button);
+    button.onclick=()=>{
+      const wasOpen=details.open,focused=dialog.classList.contains('focused');
+      copyInputs(box,'#live-kg,#live-reps,#dialog [name=method],#side-entry input',()=>{
+        $('#live-kg').value=entryLoad(e,kg);$('#live-reps').value=reps;
+        fillSides(m);
+        if(m){focus(false);details.open=true;}
+      },()=>{method.onchange();details.open=wasOpen;focus(focused);});
+    };
+  }
+  if(previous&&!!previous.loadMode===assistanceEntry(e))
+    offer('repeat-week','Copy W'+previous.week+' set '+(n+1),previous.weights[n],previous.reps[n],previous.methods?.[n]);
+  if(n)offer('repeat-set','Copy today’s set '+n,saved[n-1][0],saved[n-1][1],state.pendingMethods?.[detailId(e)]?.[n-1]);
 }
 function patternRate(e,t){
   if(t.manual)return 'Review the available weights.';

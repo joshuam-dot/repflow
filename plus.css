@@ -136,4 +136,9 @@ dialog .timed-row{background:var(--bg)}
 .logged-sets span{font-weight:600;color:var(--orange)}
 .logged-sets b{display:block;text-wrap:balance}
 .logged-sets small{display:block;font-size:13px;color:var(--muted);margin-top:2px}
+#dialog form>#copy-sets:not(:empty),.copy-feedback{display:flex;align-items:center;gap:4px 14px;flex-wrap:wrap}
+#copy-sets button,.copy-feedback button{font-size:13px;min-height:42px}
+.copy-feedback{flex:1 0 100%;color:var(--muted);font-size:12px;justify-content:space-between;scroll-margin-block:95px}
+.copy-feedback span{flex:1}
+#copy-lift{margin-bottom:10px}
 @media(max-width:380px){.copy-contents table{font-size:12px}.copy-contents :is(th,td){padding:8px 2px}}

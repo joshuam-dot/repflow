@@ -143,7 +143,7 @@ function train(index) {
     ${previousSetLine(e,previous,n)}
     ${target?`<p class="live-target">Target · ${esc(liveSetText(e,target.kg,target.reps,target.assisted,target.side))}${target.manual?" · check equipment":""}</p>`:''}
     <div class="live-inputs">${stepInput('kg',(loadRule(e,week()).mode==='assisted'?'Assistance':eachLabel(e))+' ('+unit()+')',entryLoad(e,kg),entryLoad(e,2000),entryLoad(e,gearFor(e)?.step||e.step))}${stepInput('reps',e.name==='Dumbbell Lunges'?'Reps per leg':'Reps',reps,999,1)}</div>
-    ${n?'<button type="button" class="textbutton" id="repeat-set">Copy last set</button>':''}${setControls(e,index)}${quickReps('live')}
+    <div id="copy-sets"></div>${setControls(e,index)}${quickReps('live')}
     <p class="hint">Use 0 reps for a missed set. ${assistanceEntry(e)?'Enter the machine assistance directly.':pairFactor(e)===2?'Enter both dumbbells combined.':'Enter added weight for bodyweight lifts, or weight per hand for dumbbells.'}</p>
     ${final?rirControl():''}${missChoice()}
     ${final?'<label class="checkbox"><input type="checkbox" name="hold"> Repeat instead of increasing next week</label>':''}
@@ -177,7 +177,7 @@ function train(index) {
     };
     if(prefs.twoPeople&&data.get("method")!=="skip")partnerTurn(e,proceed);else proceed();
   });
-  rememberScreen("train",e);bindMethods(e);rememberForm('set-'+(pairFactor(e)===2?'pair-':'')+(prefs.pounds?'lb-':'')+detailId(e)+'-'+n);bindLive(e,index,saved);watchLive(e,index);liveShortcuts(e,n,saved,target);
+  rememberScreen("train",e);bindMethods(e);rememberForm('set-'+(pairFactor(e)===2?'pair-':'')+(prefs.pounds?'lb-':'')+detailId(e)+'-'+n);liveShortcuts(e,n,saved,target,previous);bindLive(e,index,saved);watchLive(e,index);
   dialog.classList.toggle('one-hand',!!prefs.oneHand);
   dialog.classList.toggle('immersive',!!prefs.full);
   setFloor(e,index,target);

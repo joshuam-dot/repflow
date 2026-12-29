@@ -228,10 +228,13 @@ function logDialog(e) {
   const target = targetFor(e,previous);
   const mixed = current ? new Set(current.weights).size>1 : !!target?.parts;
   const count = target?.reps ?? e.low;
+  const source=!current&&previous&&!!previous.loadMode===assistanceEntry(e)?previous:null;
+  const reusable=source&&quickRepeat(source,e.sets);
   modal(e.name,`
     <p>Week ${week()} · ${countText(e)}</p>
     ${exerciseTools(e)}${exerciseHint(e)}
     ${!current?btn('train:'+session().findIndex(item=>item.id===e.id),icon('play',15)+'Track one set at a time','track-link'):''}
+    ${source&&!reusable?'<p class="hint">W'+source.week+' has a different set count, a miss or a special set. Track one set at a time to copy matching completed sets.</p>':''}
     ${target?`<p class="tip">Target &nbsp; ${targetText(e,target)}</p>`:''}
     <label id="same">${assistanceEntry(e)?'Assistance':current?.perHand&&pairFactor(e)===1?'Per hand':eachLabel(e)} (${unit()})${number('kg',entryLoad(e,current?.weights[0]??''),0,entryLoad(e,2000),.01,'placeholder="Enter actual weight" autofocus')}</label>
     <label class="checkbox"><input type="checkbox" id="vary" ${mixed?'checked':''}> Different weights per set</label>
@@ -283,18 +286,7 @@ function logDialog(e) {
   toggle();
   $('#vary').onchange=toggle;
   rememberScreen('log',e);rememberForm('log-'+(pairFactor(e)===2?'pair-':'')+(prefs.pounds?'lb-':'')+detailId(e)+'-'+(current?'edit':'new'));
-  if (previous && !current && !!previous.loadMode===assistanceEntry(e)) {
-    $('#same').insertAdjacentHTML('beforebegin',btn('reuse','Use last result · '+summary(previous),'reuse'));
-    $('dialog [data-action="reuse"]').onclick=()=>{
-      $('#vary').checked=new Set(previous.weights).size>1;
-      $('#same input').value=entryLoad(e,previous.weights[0]);
-      toggle();
-      previous.weights.slice(0,e.sets).forEach((kg,i)=>{
-        $('input[name="kg'+i+'"]').value=entryLoad(e,kg);
-        $('input[name="rep'+i+'"]').value=previous.reps[i];
-      });
-    };
-  }
+  if(reusable)bindQuickRepeat(e,reusable,toggle);
   if (mixed) $('input[name="kg0"]').focus();
   if (current) $('dialog [data-action="delete"]').onclick=()=>modal('Remove this log?',`<p>${esc(e.name)} · Week ${week()}. Future targets will be recalculated.</p>${submit('Remove log')}`,()=>{
     const before=structuredClone(state);
