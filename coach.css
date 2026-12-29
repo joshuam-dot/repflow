@@ -51,6 +51,11 @@
 .warm-info small{color:var(--muted);font-variant-numeric:tabular-nums}
 #warm-reset{min-height:40px;font-size:13px}
 #warm-message:empty{display:none}
+#phone-status{margin-block:10px;gap:8px;font-size:13px;line-height:1.45;align-items:center}
+#phone-status small{display:block;color:var(--muted);font-size:12px}
+#phone-status p{margin:8px 0 0}
+#phone-status button{flex:none;min-height:44px}
+#sync-tools{margin-bottom:16px}
 #ramp .target{cursor:pointer}
 #ramp .target .checkbox{flex:none;margin:5px 0}
 #ramp .target strong{font-variant-numeric:tabular-nums}

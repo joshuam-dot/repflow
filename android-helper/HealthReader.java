@@ -1,6 +1,6 @@
 package io.github.joshuamdot.repflow.health;
 
-import android.app.Activity;
+import android.content.Context;
 import android.health.connect.*;
 import android.health.connect.datatypes.*;
 import android.os.OutcomeReceiver;
@@ -18,7 +18,7 @@ import org.json.*;
 final class HealthReader {
     static final String[] permissions={"READ_STEPS","READ_SLEEP","READ_RESTING_HEART_RATE","READ_HEART_RATE","READ_EXERCISE","READ_WEIGHT","READ_ACTIVE_CALORIES_BURNED","READ_DISTANCE"};
     static final String[] labels={"Steps","Sleep and stages · noon to noon","Resting heart rate","Heart rate","Exercise times for workout heart rate","Weight","Active calories","Distance"};
-    private final Activity app;
+    private final Context app;
     private final HealthConnectManager manager;
     private final DataOrigin samsung=new DataOrigin.Builder().setPackageName("com.sec.android.app.shealth").build();
     private final SortedMap<String,JSONObject> rows=new TreeMap<>();
@@ -27,7 +27,7 @@ final class HealthReader {
     private final BiConsumer<JSONArray,String> callback;
     private final Queue<Runnable> jobs=new ArrayDeque<>();
     private boolean stopped;
-    HealthReader(Activity app,BiConsumer<JSONArray,String> callback){
+    HealthReader(Context app,BiConsumer<JSONArray,String> callback){
         this.app=app;manager=app.getSystemService(HealthConnectManager.class);this.callback=callback;
     }
     void stop(){stopped=true;jobs.clear();rows.clear();longest.clear();workouts.clear();}
@@ -55,7 +55,7 @@ final class HealthReader {
         next();
     }
     private void next(){
-        if(stopped||app.isFinishing()||app.isDestroyed())return;
+        if(stopped)return;
         if(!jobs.isEmpty()){jobs.remove().run();return;}
         JSONArray list=new JSONArray();
         for(Map.Entry<String,JSONObject> e:rows.entrySet())try{list.put(e.getValue().put("date",e.getKey()));}catch(JSONException ignored){}
@@ -132,6 +132,16 @@ final class HealthReader {
         }catch(RuntimeException e){failure("workout heart rate");}
     }
     private static String b64(byte[] bytes){return Base64.encodeToString(bytes,Base64.NO_WRAP);}
+    static String autoPacket(SecretKey key,String id,int mask,JSONArray rows,long time)throws Exception{
+        String raw=new JSONObject().put("repflowHealth",1).put("rows",rows).put("mask",mask).put("time",time).toString();
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE,key);
+        cipher.updateAAD(("repflow-sync-v1/"+id).getBytes(StandardCharsets.UTF_8));
+        byte[] encrypted=cipher.doFinal(raw.getBytes(StandardCharsets.UTF_8));
+        return new JSONObject().put("rfAuto",1).put("id",id)
+            .put("iv",Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP))
+            .put("payload",Base64.encodeToString(encrypted,Base64.NO_WRAP)).toString();
+    }
     static String[] sealed(String text) throws Exception{
         SecureRandom random=new SecureRandom();
         StringBuilder code=new StringBuilder();

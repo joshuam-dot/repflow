@@ -290,7 +290,7 @@ function render() {
   const tabs=navOrder(navRows),active=tabs.some(([id])=>id===page)?page:'hub';
   $('#nav').innerHTML=tabs.map(([id,i,n])=>btn(id,icon(i,18)+n,id===active?'active':'')).join('');
   main.innerHTML = (storageOK?'':'<p class="warning">Browser storage unavailable. Changes are temporary. Export your log in Settings before closing.</p>') +
-    (page==='workout'?dashboard():page==='program'?program():page==='insights'?insightsPage():page==='nutrition'?nutritionPage():progressPage());
+    (page==='workout'?phoneSync.banner()+dashboard():page==='program'?program():page==='insights'?insightsPage():page==='nutrition'?nutritionPage():progressPage());
   if(page==='nutrition') weighSummary();
   refreshDashboard();refreshPendingInputs();displayRelease();
 }

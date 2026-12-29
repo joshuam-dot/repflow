@@ -213,10 +213,11 @@ function clearPrivate(scope){
   modal('Review removal','<p>Delete '+info[scope]+' from this browser? This cannot be undone here. Previously saved backup files remain separate.</p><label class="checkbox"><input type="checkbox" required> Confirm removal</label>'+submit('Delete selected data'),async()=>{
     if(scope==='health'){
       if(!currentStorage([coachKey,foodKey]))return;
+      if(prefs.phoneHealth)try{await phoneSync.disconnect();}catch{return $('#error').textContent='Could not disconnect this device. No readings deleted.';}
       const p=structuredClone(prefs),d=structuredClone(food);
-      for(const k of ['walkSteps','healthDays','healthImported','healthRevision'])delete p[k];
+      for(const k of ['walkSteps','healthDays','healthImported','healthRevision','phoneHealth'])delete p[k];
       delete d.healthRevision;
-      for(const day of Object.values(d.days))for(const k of ['sleep','sore','energy','stress','motivation','areas'])delete day[k];
+      for(const day of Object.values(d.days))for(const k of ['sleep','phoneSleep','sore','energy','stress','motivation','areas'])delete day[k];
       try{await queueDevice([[coachKey,JSON.stringify(p)],[foodKey,JSON.stringify(d)]]);}catch{return;}
       for(const [obj,src] of [[prefs,p],[food,d]]){for(const k of Object.keys(obj))delete obj[k];Object.assign(obj,src);}
       await refreshMass();

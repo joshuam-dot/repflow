@@ -324,7 +324,7 @@
     if(!storageOK||conflict||!link||localError||$('#rf-conflict')||!currentStorage(workoutsOnly?[key]:[key,coachKey,foodKey]))throw failure('Review workout storage or cloud conflict first.');
     if(workoutsOnly)return JSON.stringify({workouts:validate(state),created:dateKey()});
     const pack={workouts:validate(state),created:dateKey(),nutrition:food,settings:prefs,measurements:await journalStore('measurements','getAll')};
-    return JSON.stringify(validateBundle(pack));
+    return JSON.stringify(validateBundle(phoneSync.localOnly(pack)));
   }
   async function sendPersonal(u,raw){
     if(uploading||unlocked!==u||document.hidden||$('#privacy-screen'))return;
@@ -359,7 +359,7 @@
   function personal(){
     if(!link)return modal('Connect backup first','<p>Personal backups use your existing private Repflow connection. Select Encrypted only when connecting to keep readable uploads off.</p>'+btn('cloud','Review connection','secondary wide'));
     modal('Personal backup',`<p id="personal-state">${esc(info)}</p>
-      <p>Encrypted with your passphrase before upload. Includes both workout programs, nutrition, health, measurements, notes and settings. GitHub retains previous versions. Photos and credentials stay here. Keep a separate copy of your passphrase.</p>
+      <p>Encrypted with your passphrase before upload. Includes both workout programs, nutrition, manual health entries, measurements, notes and settings. Automatic Samsung readings, photos and credentials stay here. GitHub retains previous versions. Keep a separate copy of your passphrase.</p>
       ${unlocked?btn('personal-stop','Pause automatic uploads','secondary wide'):''}
       <label>File<select name="scope"><option value="all">Personal · all listed categories</option><option value="workouts">Workouts only · separate encrypted file</option></select></label>
       <p>One automatic encrypted file per open session. To stop readable workout uploads use Manage cloud backup → Pause readable uploads.</p>

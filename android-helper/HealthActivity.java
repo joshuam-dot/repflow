@@ -6,6 +6,11 @@ import android.hardware.biometrics.BiometricPrompt;
 import android.os.CancellationSignal;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
+import android.graphics.drawable.Icon;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.health.connect.*;
@@ -36,7 +41,7 @@ public final class HealthActivity extends Activity {
     private String payload;
     private Button bio;
     private CancellationSignal auth;
-    private boolean protectedRead(){return getPreferences(MODE_PRIVATE).getBoolean("protect",false);}
+    private boolean protectedRead(){return HealthSync.protectedRead(this);}
     private void paintBio(){bio.setText(protectedRead()?"Disable device unlock for reads":"Require device unlock before reading");}
     private void verifyOwner(Runnable approved){
         int methods=BiometricManager.Authenticators.BIOMETRIC_STRONG | BiometricManager.Authenticators.DEVICE_CREDENTIAL;
@@ -79,13 +84,25 @@ public final class HealthActivity extends Activity {
         text("Samsung Health",28,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
         text("Allow Samsung Health to write the categories you select in Health Connect. Open Samsung Health to sync your watch first.",16,light);
         text("Privacy",19,Color.WHITE);
-        text("Reads selected Samsung summaries for the last 14 days only when you tap Read. No internet access, background polling, analytics or writes to Health Connect. Revoke access in Android settings at any time.",15,light);
-        text("The preview stays in memory. Transfers are encrypted with a fresh code. Keep it private. Links may remain in Chrome history. Data you approve is saved locally in Repflow. Personal cloud copies require separate opt-in. No data is sold or used for advertising.",14,light);
+        text("Read-only access to 14 days of Samsung summaries. Manual by default. The optional Repflow Sync shortcut refreshes your selected totals when opened. Daily background reads require separate permission. No internet permission, ads or analytics.",15,light);
+        syncStatus=text("",15,orange);syncStatus.setSaveEnabled(false);
+        launch=button("Sync and open Repflow",v->startSync(false));
+        pin=button("Add Repflow Sync shortcut",v->pinShortcut());
+        daily=button("Enable daily refresh",v->toggleDaily());
+        stop=button("Stop automatic sync and erase key",v->new AlertDialog.Builder(this)
+            .setTitle("Stop automatic sync?").setMessage("Clears this helper’s key and daily snapshot. Existing logs stay. Disconnect the browser in More → Samsung Health too.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Stop sync",(d,w)->{clearPreview();busy(false);HealthSync.disable(this);paintSync();}).show());
+        text("Select categories below before pairing. To change an existing selection, stop sync and pair again. Use the new shortcut as your gym icon. The old web icon cannot read Health Connect.",14,light);
+        text("Manual previews use a fresh code. Automatic sync uses a one-time pairing key. Keep both private. Encrypted links may remain in Chrome history. Synced readings are excluded from Repflow cloud backups. Daily refresh keeps one encrypted snapshot here.",14,light);
         text("Averages are daily. Workout pulse and sleep stages use the longest available session per day. Turn on both heart rate and exercise times to see workout pulse.",14,light);
         for(int i=0;i<choices.length;i++){choices[i]=toggle(HealthReader.labels[i]);if(i<2)choices[i].setChecked(true);}
+        pair=button("Pair for automatic sync",v->confirmPair());
+        pairText=text("",17,orange);pairText.setSaveEnabled(false);
+        first=button("Continue pairing in Repflow",v->startSync(true));
         bio=button("",v->{
             clearPreview();
-            verifyOwner(()->{getPreferences(MODE_PRIVATE).edit().putBoolean("protect",!protectedRead()).apply();paintBio();});
+            verifyOwner(()->{if(!protectedRead())HealthSync.cancelDaily(this);
+                getPreferences(MODE_PRIVATE).edit().putBoolean("protect",!protectedRead()).apply();paintBio();paintSync();});
         });paintBio();
         text("Optional Android biometric or screen lock check before each read. Clear preview when finished.",14,light);
         read=button("Read Health Connect",v->{clearPreview();if(protectedRead())verifyOwner(this::request);else request();});
@@ -106,10 +123,150 @@ public final class HealthActivity extends Activity {
                 .setType("application/json").putExtra(Intent.EXTRA_TITLE,"repflow-health-"+LocalDate.now()+".json"),22);
         });
         results=text("",16,Color.WHITE);results.setSaveEnabled(false);clearPreview();button("Clear preview and code",v->{busy(false);clearPreview();});
+        paintSync();
+        Intent intent=getIntent();
+        if(HealthSync.ACTION.equals(intent.getAction())&&HealthSync.enabled(this)&&
+           HealthSync.prefs(this).getString("launch","").equals(intent.getStringExtra("shortcut"))){
+            shortcut=true;pendingLaunch=true;
+        }
     }
     private void clearPreview(){
         generation++;if(reader!=null)reader.stop();reader=null;
+        pairText.setText("");first.setVisibility(View.GONE);timer.removeCallbacks(timeout);
         payload=null;send.setVisibility(View.GONE);download.setVisibility(View.GONE);results.setText("");status.setText("Select the data you want to read.");
+    }
+    private TextView syncStatus,pairText;
+    private Button pair,first,launch,pin,daily,stop;
+    private boolean shortcut,pendingLaunch;
+    @Override protected void onPostResume(){
+        super.onPostResume();
+        if(pendingLaunch&&!isFinishing()){pendingLaunch=false;startSync(false);}
+    }
+    private int requestedMask;
+    private void paintSync(){
+        SharedPreferences p=HealthSync.prefs(this);
+        boolean enabled=HealthSync.enabled(this),scheduled=p.getBoolean("daily",false);
+        for(Button b:new Button[]{launch,pin,daily,stop})b.setVisibility(enabled?View.VISIBLE:View.GONE);
+        pair.setVisibility(enabled?View.GONE:View.VISIBLE);
+        daily.setText(scheduled?"Turn off daily refresh":"Enable daily refresh");
+        if(!enabled){syncStatus.setText("Automatic sync off");return;}
+        int mask=p.getInt("mask",0);
+        List<String> names=new ArrayList<>();
+        for(int i=0;i<choices.length;i++)if((mask&(1<<i))!=0)names.add(HealthReader.labels[i]);
+        long time=p.getLong("time",0);
+        String state=scheduled?"Daily refresh scheduled":"Refresh on shortcut launch";
+        if(!HealthSync.allowed(this,mask))state="Health Connect access changed. Restore permission or pair again.";
+        else if(scheduled&&(!HealthSync.granted(this,HealthSync.BACKGROUND)||p.getBoolean("error",false)))state="Daily read unavailable. Check Samsung Health and background permissions.";
+        syncStatus.setText(state+"\n"+String.join(", ",names)+(time>0?"\nDaily snapshot · "+java.text.DateFormat.getDateTimeInstance().format(new Date(time)):""));
+    }
+    private void confirmPair(){
+        clearPreview();requestedMask=0;
+        List<String> need=new ArrayList<>(),selected=new ArrayList<>();
+        for(int i=0;i<choices.length;i++)if(choices[i].isChecked()){
+            requestedMask|=1<<i;selected.add(HealthReader.labels[i]);
+            String name=prefix+HealthReader.permissions[i];if(!HealthSync.granted(this,name))need.add(name);
+        }
+        if(requestedMask==0){syncStatus.setText("Choose at least one category.");return;}
+        if(choices[4].isChecked()&&!choices[3].isChecked()){syncStatus.setText("Select heart rate with exercise times.");return;}
+        new AlertDialog.Builder(this).setTitle("Pair with Repflow on this phone?")
+          .setMessage(String.join(", ",selected)+"\n\nOpening Repflow Sync will read these categories and send encrypted daily totals to your Chrome profile. The address may stay in browser history. Keep your pairing key private. You can stop at any time. Daily reads are optional.")
+          .setNegativeButton("Cancel",null).setPositiveButton("Pair",(d,w)->{
+              Runnable proceed=()->{if(need.isEmpty())finishPair();else requestPermissions(need.toArray(new String[0]),31);};
+              if(protectedRead())verifyOwner(proceed);else proceed.run();
+          }).show();
+    }
+    private void finishPair(){
+        if(!HealthSync.allowed(this,requestedMask)){syncStatus.setText("Allow the selected categories or remove any unavailable choices.");return;}
+        generation++;final int mask=requestedMask;
+        busy(true);syncStatus.setText("Creating a device key…");
+        try{
+            String code=HealthSync.pair(this,mask);
+            paintSync();
+            pairText.setText("Enter this key once in Repflow. Keep it private. Return here to read it if needed.\n\n"+code.replaceAll("(.{4})(?!$)","$1 ")+"\n\nAfter pairing, return here to add the shortcut and enable daily refresh. If you lose the key, stop sync and pair again.");
+            first.setVisibility(View.VISIBLE);pairText.post(()->pairText.requestRectangleOnScreen(new android.graphics.Rect(0,0,pairText.getWidth(),pairText.getHeight())));
+        }catch(Exception e){HealthSync.disable(this);paintSync();syncStatus.setText("Android Keystore unavailable. Use manual import.");}
+        busy(false);
+    }
+    private void toggleDaily(){
+        if(HealthSync.prefs(this).getBoolean("daily",false)){HealthSync.cancelDaily(this);paintSync();return;}
+        if(protectedRead()){syncStatus.setText("Daily refresh stays off when every read needs verification. The shortcut still works.");return;}
+        new AlertDialog.Builder(this).setTitle("Allow daily reads?")
+          .setMessage("Android schedules a daily refresh even when the app is closed. Only the latest encrypted snapshot is kept here. The shortcut imports it into Repflow if a fresh read is unavailable. Android may delay jobs.")
+          .setNegativeButton("Cancel",null).setPositiveButton("Allow",(d,w)->{
+              if(HealthSync.granted(this,HealthSync.BACKGROUND))enableDaily();
+              else requestPermissions(new String[]{HealthSync.BACKGROUND},32);
+          }).show();
+    }
+    private void enableDaily(){
+        boolean ok=HealthSync.schedule(this);paintSync();
+        if(!ok)syncStatus.setText("Daily access unavailable. Check Health Connect background permission. The shortcut still refreshes on launch.");
+    }
+    private void pinShortcut(){
+        ShortcutManager sm=getSystemService(ShortcutManager.class);
+        Intent i=new Intent(this,HealthActivity.class).setAction(HealthSync.ACTION)
+          .putExtra("shortcut",HealthSync.prefs(this).getString("launch",""));
+        try{
+            ShortcutInfo s=new ShortcutInfo.Builder(this,"repflow-sync").setShortLabel("Repflow Sync")
+                .setIcon(Icon.createWithResource(this,getApplicationInfo().icon)).setIntent(i).build();
+            sm.updateShortcuts(Collections.singletonList(s));
+            if(sm.isRequestPinShortcutSupported()&&sm.requestPinShortcut(s,null))return;
+        }catch(RuntimeException ignored){}
+        syncStatus.setText("Shortcut unavailable on this launcher. Use Sync and open Repflow here.");
+    }
+    private final Runnable timeout=()->{
+        generation++;if(reader!=null)reader.stop();busy(false);openCached("Read timed out.");
+    };
+    private void startSync(boolean pairing){
+        if(!HealthSync.enabled(this))return;
+        if(!pairing)clearPreview();
+        Runnable run=()->refresh(pairing);
+        if(protectedRead())verifyOwner(run);else run.run();
+    }
+    private void refresh(boolean pairing){
+        final String link=HealthSync.id(this);
+        final int mask=HealthSync.prefs(this).getInt("mask",0);
+        if(!HealthSync.allowed(this,mask)){paintSync();if(shortcut)openSite("");return;}
+        final int id=++generation;
+        busy(true);syncStatus.setText("Refreshing Samsung Health…");
+        timer.postDelayed(timeout,20000);
+        reader=new HealthReader(this,(rows,issue)->{
+            if(id!=generation)return;
+            if(!pairing&&rows.length()==0){timer.removeCallbacks(timeout);busy(false);openCached("No new readings.");return;}
+            long now=System.currentTimeMillis();
+            new Thread(()->{
+                try{
+                    String box=HealthSync.seal(this,link,mask,rows,now);
+                    runOnUiThread(()->{
+                        if(id!=generation||isDestroyed()||!link.equals(HealthSync.id(this)))return;
+                        timer.removeCallbacks(timeout);busy(false);paintSync();
+                        if(!HealthSync.allowed(this,mask))return;
+                        if(!issue.isEmpty())syncStatus.append("\n"+issue);
+                        openSite((pairing?"#rf-pair=":"#rf-sync=")+Uri.encode(box));
+                    });
+                }catch(Exception ex){
+                    runOnUiThread(()->{if(id==generation){timer.removeCallbacks(timeout);busy(false);syncStatus.setText("Could not encrypt. Stop sync and pair again.");}});
+                }
+            }).start();
+        });
+        reader.read(HealthSync.flags(mask));
+    }
+    private void openCached(String message){
+        SharedPreferences p=HealthSync.prefs(this);
+        long age=System.currentTimeMillis()-p.getLong("time",0);
+        String cached=p.getString("cache","");
+        boolean ok=p.getBoolean("daily",false)&&HealthSync.granted(this,HealthSync.BACKGROUND)&&!protectedRead()
+            &&HealthSync.allowed(this,p.getInt("mask",0))&&age>=0&&age<172800000L&&!cached.isEmpty();
+        syncStatus.setText(message+(ok?" Opening the last daily snapshot.":" No readings imported."));
+        if(ok)openSite("#rf-sync="+Uri.encode(cached));else if(shortcut)openSite("");
+    }
+    private void openSite(String fragment){
+        if(isFinishing()||isDestroyed())return;
+        try{
+            Intent open=new Intent(Intent.ACTION_VIEW,Uri.parse(SITE+fragment)).setPackage("com.android.chrome");
+            open.putExtra(android.provider.Browser.EXTRA_APPLICATION_ID,getPackageName());
+            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(open);if(shortcut)finish();
+        }catch(Exception ex){syncStatus.setText("Chrome unavailable. Use a manual encrypted file instead.");}
     }
     private void request(){
         clearPreview();List<String> need=new ArrayList<>();boolean requested=false;
@@ -122,9 +279,15 @@ public final class HealthActivity extends Activity {
         if(need.isEmpty())fetch();else requestPermissions(need.toArray(new String[0]),21);
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants){
-        super.onRequestPermissionsResult(code,permissions,grants);if(code==21)fetch();
+        super.onRequestPermissionsResult(code,permissions,grants);
+        if(code==21)fetch();
+        if(code==31)finishPair();
+        if(code==32)enableDaily();
     }
-    private void busy(boolean running){read.setEnabled(!running);bio.setEnabled(!running);for(CheckBox c:choices)c.setEnabled(!running);}
+    private void busy(boolean running){
+        for(Button b:new Button[]{read,bio,pair,first,launch,daily,pin})b.setEnabled(!running);
+        for(CheckBox c:choices)c.setEnabled(!running);
+    }
     private void fetch(){
         clearPreview();int id=generation;
         boolean[] on=new boolean[choices.length];List<String> denied=new ArrayList<>();
@@ -167,11 +330,16 @@ public final class HealthActivity extends Activity {
     private final android.os.Handler timer=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable expire=()->{busy(false);clearPreview();};
     @Override protected void onStop(){
+        if(timer.hasCallbacks(timeout)){
+            timer.removeCallbacks(timeout);generation++;
+            if(reader!=null)reader.stop();
+            busy(false);paintSync();
+        }
         super.onStop();timer.removeCallbacks(expire);timer.postDelayed(expire,300000L);
     }
     @Override protected void onStart(){super.onStart();timer.removeCallbacks(expire);}
     @Override protected void onDestroy(){
-        if(auth!=null)auth.cancel();timer.removeCallbacks(expire);generation++;if(reader!=null)reader.stop();payload=null;super.onDestroy();
+        if(auth!=null)auth.cancel();timer.removeCallbacksAndMessages(null);generation++;if(reader!=null)reader.stop();payload=null;super.onDestroy();
     }
     @Override protected void onActivityResult(int request,int code,Intent data){
         super.onActivityResult(request,code,data);

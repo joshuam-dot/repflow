@@ -1,28 +1,33 @@
 'use strict';
 // Import only daily numbers. Nothing from the source files goes to the workout backup.
-let pendingHealth='',pendingExpiry;
+let pendingHealth='',pendingExpiry,pendingMode='';
 function expireHealth(){
   pendingHealth='';
-  if(dialog.open&&$('#dialog [name=code],#dialog .health-scroll')){dialog.close();dialog.replaceChildren();toast('Health transfer expired. Start again.');}
+  if(dialog.open&&$('#dialog [name=code],#dialog [name=pairKey],#dialog .health-scroll')){dialog.close();dialog.replaceChildren();toast('Health transfer expired. Start again.');}
 }
 function captureHealth(){
-  if(location.hash.startsWith('#rf-health=')){
+  const prefix=['#rf-health=','#rf-sync=','#rf-pair='].find(s=>location.hash.startsWith(s));
+  if(prefix){
     clearTimeout(pendingExpiry);pendingExpiry=setTimeout(expireHealth,300000);
-    pendingHealth=location.hash.slice('#rf-health='.length);
+    pendingMode=prefix;pendingHealth=location.hash.slice(prefix.length);
     history.replaceState(history.state,'',location.pathname+location.search);
   }
 }
 captureHealth();
 function receiveHealth(){
   captureHealth();
-  if(!pendingHealth||$('#privacy-screen')||dialog.open||$('#helper'))return;
+  if(!pendingHealth||$('#privacy-screen')||dialog.open||$('#helper')||document.hidden||document.body.inert)return;
   const raw=pendingHealth;pendingHealth='';
   try{
     if(raw.length>32000)throw Error();
-    openHealth(JSON.parse(decodeURIComponent(raw)));
+    const data=JSON.parse(decodeURIComponent(raw));
+    if(pendingMode!=='#rf-health=')return phoneSync.receive(data,pendingMode==='#rf-pair=');
+    openHealth(data);
   }catch{modal('Samsung Health','<p>Could not read this transfer. Use a fresh file from Repflow Health.</p>');}
 }
 window.addEventListener('hashchange',receiveHealth);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&pendingHealth)receiveHealth();});
+document.addEventListener('close',()=>{if(pendingHealth)setTimeout(receiveHealth,0);},true);
 const healthMetrics={kg:['kg',1000],resting:['bpm resting',320],pulse:['bpm daily',320],workBpm:['bpm workout',320],active:['active kcal',50000],km:['km',5000],light:['min light',1440],deep:['min deep',1440],rem:['min REM',1440]};
 function metricLabel(k,v){return esc(v)+' '+(healthMetrics[k]?.[0]||'steps');}
 function metricReport(){
@@ -123,9 +128,12 @@ function healthCSV(text,filename){
 function samsungPanel(){
   modal('Samsung Health',`<p class="kicker">Health Connect · optional</p><h3>Android 14 or later</h3>
     <p>In Samsung Health open Settings → Health Connect → App permissions. Allow Samsung Health to write your selected data. Open Samsung Health to sync.</p>
-    <p>Use the free Repflow Health helper to read up to 14 days. Grant only the permissions you want, then choose Open encrypted preview in Repflow or Save encrypted file. Use your usual Chrome profile.</p>
-    <a class="watch secondary wide" href="https://joshuam-dot.github.io/repflow/repflow-health.apk" download>Download Repflow Health · APK</a>
-    <p class="hint">Separate Android installation outside Google Play. If you prefer to avoid installing it, use CSV below. No automatic background sync. Version 3 adds optional device unlock. Versions 2 and 3 encrypt both links and files. Your preview closes after five minutes. Use the 16 digits shown by the helper. Older unencrypted transfers are readable in browser history. Keep your code separate from the file.</p>${metricReport()}<p class="hint">Optional data includes body weight, heart rate, sleep stages, active calories and distance. Availability varies by device.</p>
+    ${phoneSync.controls()}
+    <h3>Repflow Sync · optional</h3>
+    <p>Install the updated helper, select your categories and tap Pair for automatic sync. Enter its one-time key in your usual Chrome profile. Return to the helper to add Repflow Sync to your home screen.</p>
+    <a class="watch secondary wide" href="https://joshuam-dot.github.io/repflow/repflow-health.apk" download>Download Repflow Health 4 · APK</a>
+    <p class="hint">Separate installation outside Google Play. Use the new shortcut for automatic imports. The original web icon opens your log without a new read. Optional daily refresh prepares an encrypted snapshot on supported phones. Android controls timing. Requiring unlock for every read disables background refresh.</p>
+    <p class="hint">For manual import choose Read Health Connect and open the preview or save the encrypted file. Use the 16 digits from the helper. Keep the code private. Encrypted links may remain in Chrome history.</p>${metricReport()}<p class="hint">Optional data includes body weight, heart rate, sleep stages, active calories and distance. Availability varies by device.</p>
     <h3>Import files</h3><p>Select the helper JSON or unpack your Samsung Health personal data download and choose step_daily_trend and sleep CSV files. Choose sleep sessions, not stages.</p>
     <label>Files<input id="health-files" type="file" accept=".csv,.json,text/csv,application/json" multiple required></label>${submit('Review local data')}
     <p class="hint">Only approved daily values go to your diary and activity log. No raw file is kept. Existing values are protected by default. Health data stays outside automatic workout backups.</p>`,async()=>{
@@ -150,6 +158,7 @@ function samsungPanel(){
       reviewHealth(healthRows({repflowHealth:1,rows:[...totals.values()]}),csv,ignored);
     }catch{if(box.isConnected)$('#error').textContent='No supported daily records. Choose the helper JSON or up to four unpacked daily totals and sleep session CSVs under 20 MB each.';}
   });
+  phoneSync.bind();
 }
 // A Chrome handoff can open another window beside the installed app.
 window.addEventListener('storage',async ev=>{
@@ -168,7 +177,7 @@ window.addEventListener('storage',async ev=>{
   }catch{conflictNotice();}
 });
 document.querySelector('#dialog').addEventListener('close',()=>{
-  if(!dialog.open&&dialog.querySelector('[name=code],.health-scroll'))dialog.replaceChildren();
+  if(!dialog.open&&dialog.querySelector('[name=code],[name=pairKey],.health-scroll'))dialog.replaceChildren();
 });
 function reviewHealth(rows,csv=false,ignored=0){
   clearTimeout(pendingExpiry);pendingExpiry=setTimeout(expireHealth,300000);

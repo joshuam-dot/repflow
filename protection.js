@@ -177,6 +177,9 @@ function releaseNotes() {
     <h3>Check your training days</h3>
     <p>Review sleep and steps alongside your workouts. Recovery comparisons leave your lifting targets unchanged.</p>
     <div class="feature-grid">${btn('recovery-calendar','Recovery calendar','toolbtn')+btn('compare-days','Compare days','toolbtn')}</div>
+    <h3>Repflow Health 4</h3>
+    <p>Pair the Android helper once to refresh Samsung readings on launch. Add the Repflow Sync shortcut and use it for workouts. Daily background snapshots are optional.</p>
+    ${btn('health-import','Set up Samsung Health','secondary wide')}
     <h3>Set up your phone</h3>
     <p>Choose a simpler screen, adjust gym controls or preview a backup before restoring it.</p>
     <div class="feature-grid">${btn('screen-layout','Choose layout','toolbtn')+btn('gym-desk','In the gym','toolbtn')+btn('verify-json','Check workout backup','toolbtn')+(window.repflowAppStatus?btn('app-status','Updates &amp; offline files','toolbtn'):btn('hub','Find a tool','toolbtn'))}</div>

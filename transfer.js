@@ -219,7 +219,10 @@ function encryptedFile(restore) {
         const pack={workouts:validate(state),created:dateKey()};
         if(data.has('nutrition'))pack.nutrition=food;
         if(data.has('measurements'))pack.measurements=await journalStore('measurements','getAll');
-        if(data.has('settings'))pack.settings=prefs;
+        if(data.has('settings')){
+          pack.settings=structuredClone(prefs);
+          if(pack.settings.phoneHealth)delete pack.settings.phoneHealth.link;
+        }
         const sealed=await sealData(pack,secret);
         await unseal(sealed,secret);
         if(!form.isConnected||!dialog.open)return;
