@@ -34,7 +34,11 @@
 .volume-row b{font-weight:540;text-align:right}
 .volume-row span:last-child{color:var(--muted);text-align:right}
 .volume-row progress,.goal-row progress{width:100%;height:7px;min-width:0}
-.goal-row{margin-top:10px;font-size:14px}
+.goal-row{margin-top:10px;font-size:14px;overflow-wrap:anywhere}
+#dialog .goal-fields{grid-template-columns:minmax(80px,1fr) minmax(0,1.65fr);align-items:end}
+#dialog .goal-fields label{min-width:0}
+#goal-basis,#goal-conversion,.goal-title{overflow-wrap:anywhere}
+.rf-light #dialog [data-action="delete-goal"]{color:#a62d26}
 .goal-row p{margin:4px 0}
 .comparison{display:grid;grid-template-columns:1fr auto auto auto;gap:12px 8px;align-items:center;font-size:12px}
 .comparison b,.comparison small{color:var(--muted)}

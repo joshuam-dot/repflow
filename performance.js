@@ -104,7 +104,10 @@ function performanceReport(w=week()){
     <h3>Since starting · estimated max</h3><p>Comparable sets of 1–10 reps. Average gain per month appears after a month of data.</p>
     ${ranked.map(x=>'<p>'+esc(x.name)+' · '+percent(x.gain)+(x.monthly!=null?' · '+x.monthly+' kg/month':'')+'</p>').join('')||'<p>Log comparable sessions to start ranking.</p>'}
     <h3>Skipped or missed</h3>${skips.map(x=>'<p>'+esc(x.name)+' · '+x.count+' sessions</p>').join('')||'<p>No recorded misses.</p>'}
-    <h3>Goal estimates</h3>${Object.entries(state.goals||{}).filter(([id])=>+id[0]===split()).map(([id,g])=>'<b>'+esc(seen.get(id)?.[0].name||id)+' · '+weightText(g)+'</b>'+(paceRange(id,g)||'<p>Reached or insufficient rising history.</p>')).join('')||'<p>Save a goal from the exercise menu.</p>'}
+    <h3>Goal estimates</h3>${Object.entries(state.goals||{}).filter(([id])=>+id[0]===split()).map(([id,g])=>{
+      const history=goalHistory(id);
+      return '<b class="goal-title">'+esc(goalName(id))+' · '+loggedLoad(history,g)+'</b><p>'+esc(goalForecast(id,g,history))+'</p>'+paceRange(id,g,history);
+    }).join('')||'<p>Save a goal from the exercise menu.</p>'}
     ${btn('patterns','Sleep, food & recovery','secondary wide')}`);
   $('[data-action=report-earlier]').onclick=()=>performanceReport(w-1);
   $('[data-action=report-later]').onclick=()=>performanceReport(w+1);

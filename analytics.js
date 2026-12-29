@@ -15,14 +15,28 @@ function liftAdvice(e,review=recentComparison(e)) {
   if(latest.reps.slice(0,e.sets).every(n=>n>=e.high))return 'Three flat sessions at the top. Check whether your gym offers a smaller weight step.';
   return 'Three flat sessions. Compare the reps for each working set.';
 }
-function goalForecast(id,target) {
-  const rows=state.history.filter(x=>x.id===id&&topWeight(x)>0).sort((a,b)=>a.time-b.time);
-  const best=Math.max(0,...rows.map(topWeight));
-  if(best>=target) return 'Goal reached · '+fmtKg(best);
-  const gap=fmtKg(target-best)+' to go';
-  if(rows.length<3) return gap+' · log three sessions to estimate a date.';
-  const recent=rows.slice(-8),first=recent[0],last=recent.at(-1);
-  const span=(last.time-first.time)/86400000,delta=topWeight(last)-topWeight(first);
+function goalHistory(id){
+  const today=dateKey(),perHand=goalPerHand(id);
+  const rows=state.history.filter(r=>r.id===id&&Number.isFinite(new Date(r.time).getTime())&&dayOf(r)<=today&&topWeight(r)>0)
+    .sort((a,b)=>a.time-b.time);
+  // The milestone covers all setups. Only estimate pace from comparable
+  // training dates using the most recent setup for this entry type.
+  const best=rows.reduce((a,b)=>!a||topWeight(b)>=topWeight(a)?b:a,null);
+  const last=rows.filter(r=>!!r.perHand===perHand).at(-1),dates=new Map();
+  for(const r of rows){
+    if(!last||!!r.perHand!==perHand||r.name!==last.name||r.gymId!==last.gymId||recordedMachine(r)!==recordedMachine(last))continue;
+    const d=dayOf(r),prior=dates.get(d);
+    if(!prior||topWeight(r)>topWeight(prior))dates.set(d,r);
+  }
+  return {best,kg:best?topWeight(best):0,perHand,recent:[...dates.values()].slice(-8)};
+}
+function goalForecast(id,target,history=goalHistory(id)) {
+  const {best,kg,perHand,recent}=history;
+  if(kg>=target)return 'Goal reached · '+loggedLoad(best,kg);
+  const gap=loggedLoad({perHand},target-kg)+' to go';
+  if(recent.length<3)return gap+' · log three dates on the same setup to estimate a date.';
+  const first=recent[0],last=recent.at(-1);
+  const span=msDays(dayOf(first),dayOf(last)),delta=topWeight(last)-topWeight(first);
   if(span<7||delta<=0) return gap+' · waiting for a rising trend across a week or more.';
   const days=Math.ceil(span*(target-topWeight(last))/delta);
   if(days>730) return gap+' · too far out to project.';

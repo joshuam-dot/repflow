@@ -93,12 +93,67 @@ function pairExercises(e,id) {
   if(id) {pairs[e.id]=id;pairs[id]=e.id;}
   if(!Object.keys(pairs).length) delete state.pairs;
 }
+// Goals use kilograms in workout backups. Each editor has its own entry
+// unit, independent of both the workout display and the progression step.
+function goalPerHand(id){
+  const entry=prefs.pairEntry?.[id];
+  if(entry!=null)return entry===1||entry===2;
+  const today=dateKey();
+  const latest=state.history.filter(r=>r.id===id&&!r.loadMode&&Number.isFinite(new Date(r.time).getTime())&&dayOf(r)<=today).sort((a,b)=>b.time-a.time)[0];
+  return !!latest?.perHand;
+}
+function goalFields(name,optional=false){
+  return `<div class="fields goal-fields"><label>Goal unit<select name="goalUnit"><option value="kg">kg</option><option value="lb">lb</option></select></label>
+    <label>${optional?'Strength goal':'Target'} (<span id="goal-unit"></span>)<input data-goal-weight type="number" inputmode="decimal" name="${name}" step="0.01" ${optional?'placeholder="Optional"':'required'}></label></div>
+    <p class="hint" id="goal-basis"></p><p class="hint" id="goal-conversion" role="status" hidden></p>`;
+}
+function goalFieldKg(id,value,u){
+  if(value==='')return '';
+  const original=state.goals?.[id];
+  if(original!=null&&+value===loadInUnit(original,u))return original;
+  return loadInKg(value,u);
+}
+function bindGoalFields(key){
+  const input=$('[data-goal-weight]'),picker=$('#dialog [name=goalUnit]'),lift=$('#dialog [name=lift]');
+  const note=$('#goal-conversion'),drafts=new Map();
+  let id=key||lift?.value,u=unit(),values;
+  function show(){
+    picker.value=u;$('#goal-unit').textContent=u;
+    input.min=loadInUnit(.01,u);input.max=loadInUnit(2000,u);
+    const stored=state.goals?.[id];
+    if(!drafts.has(id))drafts.set(id,stored==null?{}:{kg:loadInUnit(stored,'kg'),lb:loadInUnit(stored,'lb')});
+    values=drafts.get(id);
+    input.value=values[u]??'';
+    const perHand=goalPerHand(id);
+    $('#goal-basis').textContent=(perHand?'Enter the weight of one dumbbell, even with combined pair entry. ':'')+
+      'Heaviest successful load across setups. Assistance is excluded.'+(stored!=null?' Saved goal · '+displayLoad(stored)+' '+unit()+(perHand?' per hand':'')+'.':'');
+    update();
+  }
+  function update(){
+    note.hidden=!input.value||!input.validity.valid;
+    if(note.hidden){note.textContent='';return;}
+    const kg=goalFieldKg(id,input.value,u);
+    note.textContent='Equivalent · '+(u==='lb'?kg+' kg':loadInUnit(kg,'lb')+' lb')+(goalPerHand(id)?' per hand':'');
+  }
+  input.oninput=()=>{
+    values[u]=input.value;
+    const other=u==='kg'?'lb':'kg';
+    values[other]=input.value&&input.validity.valid?loadInUnit(goalFieldKg(id,input.value,u),other):'';
+    update();
+  };
+  picker.onchange=()=>{
+    if((input.value||input.validity.badInput)&&!input.validity.valid){picker.value=u;input.reportValidity();return;}
+    u=picker.value;show();
+  };
+  if(lift)lift.onchange=()=>{id=lift.value;show();};
+  show();
+}
 function coachFields(e) {
   const g=gymProfile(),gear=gearFor(e);
   return `<label>Exercise note · this device<input maxlength="240" name="note" value="${esc(prefs.notes[e.id]||'')}" placeholder="Seat 4, medium grip…"></label>
     <label>Superset with<select name="pair"><option value="">No superset</option>${session().filter(x=>x.id!==e.id).map(x=>`<option value="${x.id}" ${state.pairs?.[e.id]===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
     <p class="hint">Start workout to alternate sets. Choosing a new partner replaces previous pairings for both lifts.</p>
-    <label>Strength goal (kg)<input type="number" inputmode="decimal" min="0.01" max="2000" step=".01" name="goal" placeholder="Optional" value="${state.goals?.[e.id]??''}"></label>
+    ${goalFields('goal',true)}
     ${g?`<label>Machine and seat · ${esc(g.name)}<input name="seat" maxlength="120" value="${esc(g.seats?.[e.id]||"")}"></label><label>Equipment type<select name="kit-type">${equipment.map(t=>`<option ${(g.types?.[e.name]||equipmentType(e.name))===t?"selected":""}>${t}</option>`).join("")}</select></label><label class="checkbox"><input type="checkbox" name="gear" ${gear?'checked':''}> Match equipment at ${esc(g.name)}</label>
       <div class="fields"><label>Min kg${number('gmin',gear?.min??0,0,2000,.01)}</label><label>Step kg${number('gstep',gear?.step??e.step,.01,2000,.01)}</label><label>Max kg${number('gmax',gear?.max??200,0,2000,.01)}</label></div>`:'<p class="hint">Add a gym under Settings → Coaching to limit targets to its available weights.</p>'}`;
 }
@@ -116,7 +171,7 @@ function saveCoachFields(e,data) {
   if(g){(g.seats??={})[e.id]=data.get('seat');(g.types??={})[e.name]=data.get('kit-type');}
   prefs.notes[e.id]=data.get('note').trim();
   storePrefs();
-  setGoal(e.id,data.get('goal'));
+  setGoal(e.id,goalFieldKg(e.id,data.get('goal'),data.get('goalUnit')));
   if(data.get('pair') || partnerIndex(e)>=0) pairExercises(e,data.get('pair'));
   return true;
 }

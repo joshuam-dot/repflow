@@ -76,27 +76,45 @@ function comparePanel() {
     ${[...current.values()].map(r=>`<span>${esc(r.name)}<small>Day ${r.day+1} · ${dayLabel(dateKey(new Date(r.time)))}</small></span><strong>${fmtKg(estimate(r))}</strong><span>${change(r,1)}</span><span>${change(r,3)}</span>`).join('')}</div>`:'<p>Log a weighted set of 1–10 reps to start comparing.</p>'}
     <details><summary>About estimates</summary><p>Best estimate per lift from logged sets. A single rep uses the actual load. For 2–10 reps the Epley estimate is kg × (1 + reps / 30). This is a trend, not a test target. Comparisons need a log this month and in the comparison month. See Progress for week-by-week values.</p></details></section>`;
 }
+function goalName(id){
+  return state.history.find(r=>r.id===id)?.name||session(+id[2]).find(e=>e.id===id)?.name||state.accessories.find(e=>e.id===id)?.name||
+    [plans[split()][+id[2]][+id[4]].name,...plans[split()][+id[2]][+id[4]].alternatives][+id[6]]||'Exercise';
+}
 function goalPanel() {
   const goals=Object.entries(state.goals||{}).filter(([id])=>+id[0]===split());
   return `<section class="panel"><div class="row"><h2>Strength goals</h2>${btn('goal',icon('plus',16)+'Goal','textbutton')}</div>
-    ${goals.map(([id,target])=>{
-      const rows=state.history.filter(r=>r.id===id);
-      const name=rows[0]?.name||session(+id[2]).find(e=>e.id===id)?.name||state.accessories.find(e=>e.id===id)?.name||[plans[split()][+id[2]][+id[4]].name,...plans[split()][+id[2]][+id[4]].alternatives][+id[6]]||'Exercise';
-      const best=trainingStats(rows).best?.kg||0;
-      return `<div class="goal-row"><div class="row"><b>${esc(name)} · D${+id[2]+1}</b>${btn('goal:'+goals.findIndex(g=>g[0]===id),icon('pencil',16),'icon','Edit goal')}</div>
-        <progress max="${target}" value="${Math.min(best,target)}"></progress><p>${best>=target?'Reached · ':''}${best} / ${target} kg</p><p class="hint">${esc(goalForecast(id,target))}</p>${paceRange(id,target)}</div>`;
+    ${goals.map(([id,target],i)=>{
+      const name=goalName(id),history=goalHistory(id),{best,kg,perHand}=history;
+      const mixed=best&&!!best.perHand!==perHand;
+      const progress=(mixed?loggedLoad(best,kg):displayLoad(kg))+' / '+loggedLoad({perHand},target);
+      const reps=best&&Math.max(...best.reps.filter((_,j)=>best.weights[j]===kg));
+      return `<div class="goal-row"><div class="row"><b>${esc(name)} · D${+id[2]+1}</b>${btn('goal:'+i,icon('pencil',16),'icon','Edit goal')}</div>
+        <progress aria-label="${esc(name)} goal" max="${target}" value="${Math.min(kg,target)}"></progress>
+        <p>${kg>=target?'Reached · ':''}${esc(progress)}</p>
+        ${best?'<p class="hint">Best · '+dayOf(best)+' · W'+best.week+' · '+reps+' rep'+(reps===1?'':'s')+(mixed?' · Different load type':'')+'</p>':''}
+        <p class="hint">${esc(goalForecast(id,target,history))}</p>${paceRange(id,target,history)}</div>`;
     }).join('')||'<p>Set a milestone for your heaviest successful set.</p>'}</section>`;
 }
 function goalEditor(i) {
-  const key=Object.keys(state.goals||{}).filter(k=>+k[0]===split())[i];
-  const list=plans[split()].flatMap((_,d)=>session(d).map(e=>`<option value="${e.id}">${nameOfDay(d)} · ${esc(e.name)}</option>`)).join('');
-  modal(key?'Edit goal':'New goal',`${key?'':'<label>Exercise<select name="lift">'+list+'</select></label>'}
-    <label>Target kg${number('kg',state.goals?.[key]??'',.01,2000,.01)}</label>
-    <p class="hint">One goal per exercise variation and workout. Saving replaces its existing goal.</p>
-    ${submit('Save goal')}${key?btn('delete-goal','Remove goal','danger wide'):''}`,data=>{
-      setGoal(key||data.get('lift'),data.get('kg'));save('Goal saved');
+  const id=Object.keys(state.goals||{}).filter(k=>+k[0]===split())[i],where=clockId();
+  const list=plans[split()].flatMap((_,d)=>session(d).map(e=>`<option value="${e.id}">D${d+1} · ${esc(nameOfDay(d))} · ${esc(e.name)}</option>`)).join('');
+  if(!id&&!list)return toast('No active lifts this week.');
+  const current=()=>dialog.open&&!$('#privacy-screen')&&where===clockId()&&!$('#rf-conflict')&&currentStorage([key,coachKey]);
+  modal(id?'Edit goal':'New goal',`${id?'<h3 class="goal-title">'+esc(goalName(id))+' · D'+(+id[2]+1)+'</h3>':'<label>Exercise<select name="lift">'+list+'</select></label>'}
+    ${goalFields('kg')}
+    <p class="hint">One goal per exercise variation and workout. This unit only applies to goal entry. Pace estimates use separate training dates on one setup.</p>
+    ${submit('Save goal')}${id?btn('delete-goal','Remove goal','danger wide'):''}`,data=>{
+      if(!current())return $('#error').textContent='Workout changed. Reopen your goal.';
+      const lift=id||data.get('lift'),before=structuredClone(state);
+      setGoal(lift,goalFieldKg(lift,data.get('kg'),data.get('goalUnit')));save('Goal saved',before);
     });
-  if(key) $('[data-action="delete-goal"]').onclick=()=>{const before=structuredClone(state);setGoal(key,'');save('Goal removed',before);};
+  bindGoalFields(id);
+  if(id) $('[data-action="delete-goal"]').onclick=event=>{
+    // Do not let the global button handler immediately clear the Undo toast.
+    event.stopPropagation();
+    if(!current())return $('#error').textContent='Workout changed. Reopen your goal.';
+    const before=structuredClone(state);setGoal(id,'');save('Goal removed',before);
+  };
 }
 function heatPanel() {
   const date=new Date();date.setDate(1);date.setMonth(date.getMonth()+heatOffset);

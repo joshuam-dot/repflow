@@ -430,6 +430,7 @@ function options(e, i) {
     }
     save('Exercise settings saved');
   });
+  bindGoalFields(e.id);
   bindPlanUnits();
 }
 function accessory(parent, abs = false, swap = null, template = null) {

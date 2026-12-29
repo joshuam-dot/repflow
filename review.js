@@ -204,10 +204,10 @@ function blockStatus(){
   if(!p||p.start>week())return p?'Starts W'+p.start:'Plan blocks';
   return 'Block '+(1+Math.floor((week()-p.start)/p.span))+' · '+(1+(week()-p.start)%p.span)+'/'+p.span+' weeks · '+esc(p.focus);
 }
-function paceRange(id,goal) {
-  const list=recentLoads(id).filter(topWeight).sort((a,b)=>a.time-b.time).slice(-8);
-  if(list.length<4||Math.max(...list.map(topWeight))>=goal)return '';
-  const last=list.at(-1),pace=list.slice(0,-1).map(r=>({days:(last.time-r.time)/86400000,gain:topWeight(last)-topWeight(r)})).filter(x=>x.days>=7&&x.gain>0).map(x=>Math.ceil(x.days*(goal-topWeight(last))/x.gain)).sort((a,b)=>a-b);
+function paceRange(id,goal,history=goalHistory(id)) {
+  const list=history.recent;
+  if(list.length<4||history.kg>=goal)return '';
+  const last=list.at(-1),pace=list.slice(0,-1).map(r=>({days:msDays(dayOf(r),dayOf(last)),gain:topWeight(last)-topWeight(r)})).filter(x=>x.days>=7&&x.gain>0).map(x=>Math.ceil(x.days*(goal-topWeight(last))/x.gain)).sort((a,b)=>a-b);
   if(pace.length<3||pace.at(-1)>730)return '';
   const lo=shiftDate(dayOf(last),pace[0]),hi=shiftDate(dayOf(last),pace.at(-1));
   return hi<dateKey()?'':`<p class="hint">Pace range · ${lo} to ${hi}. ${pace.length>=5?'More':'Limited'} history · ${pace.length} rising intervals. Scenario range only.</p>`;
