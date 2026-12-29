@@ -36,7 +36,7 @@ function summary(r) {
   if (new Set(r.weights).size > 1) return r.weights.map((kg, i) => displayLoad(kg) + ' × ' + r.reps[i]).join(' · ') + ' ('+unit()+' × reps)';
   return weightText(r.weights[0]) + ' · ' + (new Set(r.reps).size > 1 ? r.reps.join('/') : r.reps.length + ' × ' + r.reps[0]) + ' reps';
 }
-let undoSnapshot;
+let undoSnapshot,undoSettings;
 function toast(text, withUndo=false) {
   clearTimeout(toastTimeout);
   $('#toast').textContent = text;
@@ -48,7 +48,7 @@ function toast(text, withUndo=false) {
   toastTimeout = setTimeout(() => {
     $('#toast').classList.remove('show','undoable');
     $('#toast').replaceChildren();
-    undoSnapshot=undefined;
+    undoSnapshot=undoSettings=undefined;
   }, withUndo?5500:2400);
 }
 function persistTraining() {
@@ -64,8 +64,9 @@ function persistTraining() {
   }
   window.repflowCloud?.changed();
 }
-function save(message, snapshot) {
+function save(message, snapshot, onUndo) {
   undoSnapshot=snapshot;
+  undoSettings=onUndo;
   persistTraining();
   dialog.close();
   render();
@@ -361,7 +362,7 @@ function accessory(parent, abs = false, swap = null) {
       const {id,sets,step,low,high}=swap;
       state.revisions=(state.revisions||[]).filter(x=>x.id!==id||x.w!==week()).concat({id,sets,step,low,high,w:week(),pause:1});
     }
-    state.accessories.push({...(once?{until:week()+1}:{}),...exercise(name,+data.get('muscle'),low,high,+data.get('step'),+data.get('sets')),id:slot+'-a'+Date.now(),slot,from:week(),...(start!==''?{startKg:+start}:{})});
+    state.accessories.push({...(once?{until:week()+1}:{}),...exercise(name,+data.get('muscle'),low,high,+data.get('step'),+data.get('sets')),id:newAccessoryId(slot),slot,from:week(),...(start!==''?{startKg:+start}:{})});
     const k=dialog.querySelector('form').dataset.move;
     if(k)(prefs.moveKeys??={})[state.accessories.at(-1).id]=k;
     state.steps[state.accessories.at(-1).id]=+data.get('step');
@@ -555,6 +556,7 @@ document.addEventListener('click',event=>{
     case 'revise':return reviseLift(e);
     case 'distribute':return distribute(e);
     case 'accessory-groups':return accessoryGroups();
+    case 'past-accessories':return pastAccessories();
     case 'carry':return carryOver();
     case 'pauses':return managePauses();
     case 'strategy':return progressionPanel(e);
@@ -622,7 +624,7 @@ document.addEventListener('click',event=>{
     case 'skip-rest': return skipRest();
     case 'extend-rest': return addRest();
     case 'undo':
-      if(undoSnapshot) {state=undoSnapshot; save('Change undone');}
+      if(undoSnapshot) {undoSettings?.();state=undoSnapshot;save('Change undone');}
       return;
     case 'unfinished': {
       const index=nextExercise();
@@ -665,8 +667,9 @@ document.addEventListener('click',event=>{
       }
       const until=state.history.filter(r=>r.id===e.id).reduce((n,r)=>Math.max(n,r.week+1),week());
       return modal('Retire accessory?',`<p>Remove ${esc(e.name)} starting week ${until}? Saved lifts stay in Progress.</p>${submit('Retire accessory')}`,()=>{
+        const before=structuredClone(state);
         state.accessories.find(a=>a.id===e.id).until=until;
-        save('Accessory retired');
+        save('Retired from W'+until,before);
       });
     }
     case 'settings': return settings();

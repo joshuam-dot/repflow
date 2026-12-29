@@ -103,6 +103,7 @@ function accessoryLab(){
   }).filter(x=>session().some(y=>!y.from&&y.muscle===x.i)||x.gap).sort((a,b)=>Number(!!b.gap)-Number(!!a.gap));
   modal('Accessory planner',`<p>${Math.floor(Math.max(0,spare))} min after planned lifts · ${Math.floor(mins)} min budget. Estimates use 45 seconds per set and a minute of rest.</p>
       ${btn('accessory-groups','Reusable accessory groups','secondary wide')}
+      ${btn('past-accessories','Bring back a past accessory','secondary wide')}
     ${candidates.map((x,i)=>'<div class="plan-item"><b>'+suggestions[x.i]+'</b><p>'+x.name+' · '+(x.gap?x.gap.goal-x.gap.sets+' sets below goal':'Optional')+' · '+x.sets+' sets · '+x.cost+' min · '+(x.cost<=spare?'fits today':'plan for later')+'</p>'+btn('suggest:'+i,'Review addition','secondary wide')+'</div>').join('')}
     <h3>Recurring accessories</h3>${list.map(({e,flat,falling,change,latest,reason},j)=>{
       const gap=gaps.find(x=>x.i===e.muscle),t=targetFor(e,latest,week()+1);

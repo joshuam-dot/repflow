@@ -27,6 +27,22 @@ function planFields(data,clean,id,int,val) {
   if(data.timedExercises)clean.timedExercises=cleanTimedExercises(data.timedExercises);
 }
 const accessoryKey=name=>name.trim().replace(/\s+/g,' ').toLowerCase();
+function groupOverlap(e,prefix,w){
+  return state.accessories.some(a=>a.slot.startsWith(prefix)&&(!a.until||a.until>Math.max(a.from,w))&&accessoryKey(a.name)===accessoryKey(e.name));
+}
+function newAccessoryId(slot,pending=[]){
+  const groups=new Set(Object.values(state.links||{}));
+  let stamp=Date.now(),id;
+  do{id=slot+'-a'+stamp++;}while(groups.has(id)||state.links?.[id]||pending.some(x=>x.id===id)||state.accessories.some(x=>x.id===id)||state.history.some(x=>x.id===id));
+  return id;
+}
+function linkAccessory(source,id){
+  // An old group can still use the source ID after that lift opted out.
+  // Use a fresh key for a new group so the old members stay separate.
+  state.links??={};
+  state.links[source]??=id;
+  state.links[id]=state.links[source];
+}
 const validGroupItem=e=>typeof e?.name==='string'&&e.name.trim()&&e.name.length<=60&&
   [e.muscle,e.sets,e.low,e.high].every(Number.isInteger)&&e.muscle>=0&&e.muscle<muscles.length&&
   e.sets>=1&&e.sets<=10&&e.low>=1&&e.high>=e.low&&e.high<=999&&
@@ -114,13 +130,11 @@ function previewAccessoryGroup(group){
     <p class="tip" id="group-total"></p>${submit('Add weekly accessories')}`,f=>{
     const w=+f.get('from'),d=+f.get('dest'),prefix=split()+'-'+d+'-';
     const parents=session(d,w).filter(e=>!e.from),items=[];
-    let stamp=Date.now();
     for(const [i,e] of group.items.entries()){
       const slot=f.get('slot'+i),kg=f.get('kg'+i);
       if(!slot)continue;
       if(!parents.some(x=>x.slot===slot)||groupOverlap(e,prefix,w))return $('#error').textContent='Schedule changed. Reopen the group to review it.';
-      let id;
-      do{id=slot+'-a'+stamp++;}while(state.accessories.some(x=>x.id===id)||state.history.some(x=>x.id===id));
+      const id=newAccessoryId(slot,items);
       items.push({...e,id,slot,from:w,...(kg!==''&&kg!=null?{startKg:+kg}:{})});
     }
     if(!items.length)return $('#error').textContent='Choose a new accessory.';
@@ -128,9 +142,6 @@ function previewAccessoryGroup(group){
     state.accessories.push(...items);
     save(items.length+' added · '+nameOfDay(d)+' from W'+w,before);
   });
-  function groupOverlap(e,prefix,w){
-    return state.accessories.some(a=>a.slot.startsWith(prefix)&&(!a.until||a.until>Math.max(a.from,w))&&accessoryKey(a.name)===accessoryKey(e.name));
-  }
   const form=dialog.querySelector('form'),fields=form.elements;
   function totals(){
     let count=0,sets=0;
@@ -190,6 +201,91 @@ function managePauses(){
   }).join(''));
   list.forEach((x,i)=>$('[data-action="resume-lift:'+i+'"]').onclick=()=>{x.pause=Math.max(0,week()-x.w);save('Pause updated');});
 }
+function accessorySettings(source,id){
+  const maps=['moveKeys','training','fine','gymSpecific','learnLift','pairEntry'].map(k=>prefs[k])
+    .concat(prefs.profiles.flatMap(profile=>[profile.gear,profile.seats]))
+    .filter(map=>map?.[source]!=null);
+  for(const map of maps)map[id]=structuredClone(map[source]);
+  return ()=>{for(const map of maps)delete map[id];};
+}
+function pastSetSummary(e,r){
+  const runs=[];
+  r.weights.forEach((kg,i)=>{
+    const label=liveSetText(e,kg,r.reps[i],r.loadMode==='assisted',r.methods?.[i]);
+    if(runs.at(-1)?.label===label)runs.at(-1).count++;
+    else runs.push({label,count:1});
+  });
+  return runs.map(({label,count})=>(count>1?count+' sets of ':'')+label).join(' · ');
+}
+function pastAccessories(){
+  const past=state.accessories.filter(e=>e.id.startsWith(split()+'-')&&e.until!=null&&e.until<=week()+1&&e.from<=week()).sort((a,b)=>b.until-a.until||a.name.localeCompare(b.name));
+  modal('Past accessories',`<p>${split()}-day program · Restart a retired or one-time exercise as a weekly accessory. Your previous logs and weeks off stay intact.</p>
+    ${past.length?'<input id="past-search" type="search" maxlength="60" placeholder="Filter by exercise" aria-label="Filter by exercise"><div id="past-list"></div>':'<p>No past accessories in this program yet.</p>'}
+    ${btn('accessory-lab','Back to accessories','textbutton wide')}`);
+  if(!past.length)return;
+  const latest=new Map();
+  for(const r of state.history)if((latest.get(r.id)?.week||0)<r.week)latest.set(r.id,r);
+  const input=$('#past-search'),list=$('#past-list');
+  input.oninput=()=>{
+    const query=accessoryKey(input.value);
+    list.innerHTML=past.map((e,j)=>{
+      if(!accessoryKey(e.name).includes(query))return '';
+      const last=latest.get(e.id);
+      return '<div class="plan-item"><b>'+esc(e.name)+'</b><p>'+esc(nameOfDay(+e.id[2]))+' · '+(e.until===e.from?'Retired before starting':'Through W'+(e.until-1))+'</p><p>'+(last?'W'+last.week+' · '+esc(pastSetSummary(e,last)):'No saved result')+'</p>'+btn('bring-back:'+j,'Review restart','secondary wide')+'</div>';
+    }).join('')||'<p>No matching exercises.</p>';
+    list.querySelectorAll('button').forEach(b=>b.onclick=()=>restartAccessory(past[+b.dataset.action.split(':')[1]]));
+  };
+  input.oninput();
+}
+function restartAccessory(e){
+  // Carry the prescription, never the extra sets from the final workout.
+  const revision=(state.revisions||[]).filter(x=>x.id===e.id&&x.w<=Math.max(e.from,e.until-1)).sort((a,b)=>b.w-a.w)[0];
+  const {sets,low,high}=revision||e,step=revision?.step??state.steps[e.id]??e.step;
+  const start=Math.max(week(),e.until),weeks=[start,...(start===week()?[start+1]:[])];
+  const origin=+e.id[2];
+  modal('Restart accessory',`<h3>${esc(e.name)}</h3>
+    <p>${sets} sets × ${range({low,high})} reps · ${weightText(step)} step</p>
+    <label>Every week on<select name="dest">${plans[split()].map((_,d)=>'<option value="'+d+'" '+(d===origin?'selected':'')+'>'+esc(nameOfDay(d))+'</option>').join('')}</select></label>
+    <label>Start<select name="from">${weeks.map(w=>'<option value="'+w+'">Week '+w+(w===week()?' · this week':' · next week')+'</option>').join('')}</select></label>
+    <label>Attach to<select name="parent" required></select></label>
+    <p id="restart-warning" class="warning" role="status" hidden></p>
+    <label class="checkbox"><input type="checkbox" name="share" checked>Share progression with the original</label>
+    <p id="restart-reference" class="tip" aria-live="polite"></p>
+    <p class="hint">Your equipment, entry units and progression method carry over. Review the first weight after a break.</p>
+    ${submit('Restart weekly')}${btn('past-accessories','Back to past accessories','textbutton wide')}`,data=>{
+      const d=+data.get('dest'),w=+data.get('from'),slot=data.get('parent');
+      const error=text=>$('#error').textContent=text;
+      if(!state.accessories.includes(e)||!weeks.includes(w)||!plans[split()][d]||w<e.until||!session(d,w).some(x=>!x.from&&x.slot===slot))return error('Schedule changed. Reopen the accessory.');
+      if(groupOverlap(e,split()+'-'+d+'-',w))return error('This exercise is already scheduled on this day.');
+      if($('#rf-conflict')||!currentStorage([key,coachKey]))return error('Reopen the latest workout before making changes.');
+      const before=structuredClone(state);
+      const id=newAccessoryId(slot);
+      state.accessories.push({id,slot,name:e.name,muscle:e.muscle,sets,low,high,step,from:w});
+      state.steps[id]=step;
+      if(data.has('share'))linkAccessory(e.id,id);
+      const revert=accessorySettings(e.id,id);
+      if(!storePrefs()){revert();state=before;return error('Could not save equipment settings. Reopen the accessory and try again.');}
+      save('Weekly from W'+w+' · '+nameOfDay(d),before,()=>{revert();storePrefs();});
+    });
+  const form=dialog.querySelector('form'),fields=form.elements,warning=$('#restart-warning');
+  const results=comparisonRows(e).filter(r=>sameMachine(e,r)&&workingResult(r));
+  function refresh(){
+    const d=+fields.dest.value,w=+fields.from.value,parents=session(d,w).filter(x=>!x.from);
+    const prev=fields.parent.value||e.slot;
+    fields.parent.innerHTML=parents.map(x=>'<option value="'+x.slot+'" '+(x.slot===prev?'selected':'')+'>'+esc(x.name)+'</option>').join('');
+    const overlap=groupOverlap(e,split()+'-'+d+'-',w);
+    warning.textContent=overlap?'Already scheduled on this day now or in a future week. Choose another day.':!parents.length?'No active lifts. Choose another day or week.':'';
+    warning.hidden=!warning.textContent;
+    fields.parent.disabled=form.querySelector('[type=submit]').disabled=!warning.hidden;
+    const last=results.find(r=>r.week<w||r.week===w&&r.day<d);
+    const note=$('#restart-reference');
+    note.hidden=!warning.hidden;
+    note.textContent=!fields.share.checked?'Independent progress. Earlier results stay separate.':last?
+      'Latest match · W'+last.week+' · '+nameOfDay(last.day)+' · '+pastSetSummary(e,last):
+      'No matching result yet. Check the starting load when you train.';
+  }
+  fields.dest.onchange=fields.from.onchange=fields.share.onchange=refresh;refresh();
+}
 function distribute(e){
   if(!e?.from)return;
   const linked=state.links?.[e.id];
@@ -208,22 +304,19 @@ function distribute(e){
       const planned=workout({...state,history:[]},day(),w).find(x=>x.id===e.id)||e;
       const before=structuredClone(state),base=targetFor(planned,records(state,e.id,w).previous,w);
       const seed=base&&!base.manual&&!base.parts&&!prefs.gymSpecific?.[e.id]&&!prefs.fine?.[e.id]?.separate;
+      const cleanups=[];
       for(const slot of slots){
-        const id=slot+'-a'+Date.now();
+        const id=newAccessoryId(slot);
         const {name,muscle,low,high,sets,step}=planned;
         const item={id,slot,name,muscle,low,high,sets,step,from:w};
         if(seed)item.startKg=base.kg;
         state.accessories.push(item);state.steps[id]=step;
-        if(data.has('share')){
-          state.links??={};state.links[e.id]=linked||e.id;state.links[id]=linked||e.id;
-        }else if(seed)(state.seeds??={})[id]={kg:base.kg,n:base.reps,w};
-        for(const k of ['moveKeys','training','fine','gymSpecific','learnLift','pairEntry'])
-          if(prefs[k]?.[e.id]!=null)prefs[k][id]=structuredClone(prefs[k][e.id]);
-        for(const profile of prefs.profiles)for(const k of ['gear','seats'])
-          if(profile[k]?.[e.id]!=null)profile[k][id]=structuredClone(profile[k][e.id]);
+        if(data.has('share'))linkAccessory(e.id,id);
+        else if(seed)(state.seeds??={})[id]={kg:base.kg,n:base.reps,w};
+        cleanups.push(accessorySettings(e.id,id));
       }
       if(data.get('op')==='move')state.accessories.find(x=>x.id===e.id).until=w;
-      storePrefs();save('Accessory schedule saved',before);
+      storePrefs();save('Accessory schedule saved',before,()=>{cleanups.forEach(fn=>fn());storePrefs();});
     });
   if(linked)$('[data-action="unlink"]').onclick=()=>{const before=structuredClone(state);delete state.links[e.id];save('Progression separated',before);};
 }
