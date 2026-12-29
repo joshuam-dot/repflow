@@ -11,6 +11,7 @@ function toolSections(){
     ['Your progress',[['growth','target','Muscle dashboard'],['journey','trophy','My journey'],['history-search','history','Search & notebook'],['check-data','circle-check','Data checks']]]];
 }
 const toolAliases={
+  'app-status':'update check offline files download app status version repair',
   'compare-days':'recovery compare lifting training days sleep energy steps soreness',
   'past-accessories':'retired accessory return bring back restore once recurring',
   'compare-sets':'compare same weight sets reps history previous matches',
@@ -35,6 +36,7 @@ const toolAliases={
 };
 function toolDirectory(){
   const tools=[...toolSections().flatMap(([,links])=>links),...extraPins,
+    ...(window.repflowAppStatus?[['app-status','download','Updates & offline files']]:[]),
     ['screen-layout','layers','Choose layout'],['release','zap','What’s new'],
     ['settings','settings','Settings'],
     ['privacy','circle-check','Privacy PIN'],['coaching','dumbbell','Coaching & equipment'],

@@ -40,6 +40,7 @@ function layoutMenu(){
   });
 }
 function runTool(name){
+  if(name==='app-status'&&window.repflowAppStatus){window.repflowAppStatus();return true;}
   if(name==='screen-layout'){layoutMenu();return true;}
   if(name==='recovery-calendar'){recoveryCalendar();return true;}
   if(name==='compare-days'){compareTrainingDays();return true;}
