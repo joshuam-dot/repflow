@@ -173,22 +173,37 @@ document.querySelector('#dialog').addEventListener('close',()=>{
 function reviewHealth(rows,csv=false,ignored=0){
   clearTimeout(pendingExpiry);pendingExpiry=setTimeout(expireHealth,300000);
   if(!rows.length)throw Error();
-  const data=[];
+  const data=[],differences=[],expires=Date.now()+300000;
+  let missing=0,saving=false;
   const fields=rows.map(({date,steps,minutes,...metrics})=>{
     let html='';
     for(const [key,value,old] of [['steps',steps,prefs.walkSteps?.[date]],['sleep',minutes==null?null:round(minutes/60),foodDay(date).sleep],...Object.entries(metrics).map(([k,v])=>[k,v,prefs.healthDays?.[date]?.[k]])]){
       if(value==null)continue;
       const i=data.push({date,key,value,old})-1;
+      if(old==null)missing++;
+      else if(old!==value)differences.push(i);
       const fmt=x=>key==='sleep'?Math.floor(Math.round(x*60)/60)+'h '+Math.round(x*60)%60+'m':metricLabel(key,x);
       html+='<label class="checkbox"><input name="take" type="checkbox" value="'+i+'" '+(old==null?'checked':old===value?'disabled':'')+'>'+fmt(value)+(old==null?'':old===value?' · already saved':' · replaces '+fmt(old))+'</label>';
     }
-    return '<div class="plan-item"><b>'+date+'</b>'+html+'</div>';
+    return '<div class="plan-item" role="group" aria-label="'+esc(date)+'"><b>'+esc(date)+'</b>'+html+'</div>';
   }).join('');
-  modal('Review Samsung totals',`<p>${rows.length} days · only missing values are selected. Tick a replacement to overwrite an existing total. Nothing is added twice.</p>
+  const same=data.length-missing-differences.length;
+  modal('Review Samsung totals',`<p id="health-counts">${rows.length} ${rows.length===1?'day':'days'} · ${missing} new · ${differences.length} different · ${same} matching</p>
+    ${same===data.length?'<p>All readings already match your diary.</p>':`
+    <p class="hint">${missing?'Quick choices select new readings only. ':''}${differences.length?'Tick each replacement individually.':'Review the checked readings before importing.'}</p>
+    <div class="health-choices">
+      ${missing?btn('health-basics','Sleep & steps','secondary')+btn('health-new','All new','secondary'):''}
+      ${btn('health-clear','Clear selection','secondary')}
+      ${differences.length?btn('health-next','Next difference','secondary'):''}
+    </div>`}
     <p class="hint">${csv?'CSV sleep is elapsed session time by wake date, including awake periods. Check dates on this device. Device-specific step rows are excluded. Skipped rows · '+ignored:'Sleep is the Samsung Health Connect total from noon to noon. Today’s steps may be incomplete.'}</p>
-    <div class="health-scroll">${fields}</div>${submit('Import selected values')}`,async form=>{
-      const selected=form.getAll('take').map(i=>data[+i]);if(!selected.length)return $('#error').textContent='Select a new value or close to leave your diary unchanged.';
-      if(!currentStorage([coachKey,foodKey]))return $('#error').textContent='Data changed in another window. Reload before importing.';
+    <div class="health-scroll">${fields}</div>
+    <p id="health-selection" role="status"></p>${submit('Import selected values')}`,async form=>{
+      if(saving||!panel.isConnected||!dialog.open||$('#privacy-screen'))return;
+      if(Date.now()>=expires)return expireHealth();
+      const selected=form.getAll('take').map(i=>data[+i]).filter(x=>x&&x.value!==x.old);
+      if(!selected.length)return $('#error').textContent='Select a new value or close to leave your diary unchanged.';
+      if($('#rf-conflict')||!currentStorage([coachKey,foodKey]))return $('#error').textContent='Data changed in another window. Reload before importing.';
       const next=localList(coachKey,structuredClone(prefs)),diary=localList(foodKey,structuredClone(food));
       for(const x of selected){
         const previous=x.key==='steps'?next.walkSteps?.[x.date]:x.key==='sleep'?diary.days[x.date]?.sleep:next.healthDays?.[x.date]?.[x.key];
@@ -201,12 +216,51 @@ function reviewHealth(rows,csv=false,ignored=0){
       }
       next.healthImported=dateKey();next.healthRevision=Date.now();
       diary.healthRevision=next.healthRevision;
+      saving=true;saveButton.disabled=true;panel.inert=true;
       try{
         const entries=[[coachKey,JSON.stringify(next)],[foodKey,JSON.stringify(diary)]];
         if(shieldActive())await queueDevice(entries);else transactionalWrite(entries);
       }catch{
-        return $('#error').textContent='Unable to save. Check storage and other Repflow windows. No values imported.';
+        saving=false;saveButton.disabled=false;panel.inert=false;
+        if(panel.isConnected)$('#error').textContent='Unable to save. Check storage and other Repflow windows. No values imported.';
+        return;
       }
-      securityEvent('Approved health import');Object.assign(prefs,next);Object.assign(food,diary);refreshMass();dialog.close();render();toast('Imported '+selected.length+' daily values');
+      securityEvent('Approved health import');Object.assign(prefs,next);Object.assign(food,diary);refreshMass();
+      if(panel.isConnected)dialog.close();
+      render();toast('Imported '+selected.length+' daily '+(selected.length===1?'value':'values'));
     });
+  const panel=dialog.querySelector('form'),saveButton=panel.querySelector('[type=submit]');
+  const inputs=[...panel.querySelectorAll('[name=take]')];
+  function updateSelection(preset){
+    let total=0,replacements=0,sleep=0,steps=0;
+    inputs.forEach((input,i)=>{
+      const {key,old}=data[i];
+      if(preset)input.checked=old==null&&(preset==='new'||preset==='basics'&&(key==='sleep'||key==='steps'));
+      if(!input.checked||input.disabled)return;
+      total++;
+      if(old!=null)replacements++;
+      if(key==='sleep')sleep++;
+      if(key==='steps')steps++;
+    });
+    const status=panel.querySelector('#health-selection');
+    status.textContent=total+' selected · '+replacements+' replacement'+(replacements===1?'':'s');
+    if(total)status.append(document.createElement('br'),'Sleep '+sleep+' · Steps '+steps+' · Other '+(total-sleep-steps));
+    saveButton.disabled=!total||saving;
+  }
+  panel.onchange=()=>updateSelection();
+  for(const preset of ['basics','new','clear']){
+    const button=panel.querySelector('[data-action="health-'+preset+'"]');
+    if(button)button.onclick=()=>{if(!saving)updateSelection(preset);};
+  }
+  if(differences.length){
+    const jump=panel.querySelector('[data-action=health-next]');
+    let position=0;
+    jump.onclick=()=>{
+      const input=inputs[differences[position]];
+      input.focus({preventScroll:true});
+      input.parentElement.scrollIntoView({block:'center'});
+      position=(position+1)%differences.length;
+    };
+  }
+  updateSelection();
 }

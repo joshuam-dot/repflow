@@ -17,8 +17,17 @@ dialog .briefing{margin:0}
 .negative{color:#ffa476}
 .split-watch{font-size:12px;min-height:36px}
 .plate-counts{grid-template-columns:repeat(3,minmax(0,1fr))}
-.health-scroll{overflow:auto;max-height:48dvh;background:#111215;padding:14px;border-radius:12px}
-.health-scroll .checkbox{min-height:36px;line-height:1.35}
+#health-counts{font-size:13px;margin:8px 0}
+#health-counts~.hint{margin:8px 0}
+.health-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.health-choices .secondary{min-height:44px;padding:7px;font-size:13px;overflow-wrap:anywhere}
+.health-scroll{overflow:auto;max-height:clamp(150px,90dvh - 456px,36dvh);background:var(--bg);padding:0 12px;border:1px solid var(--border);border-radius:12px}
+#dialog .health-scroll .plan-item{background:var(--bg)}
+.health-scroll .plan-item{padding:0 0 6px}
+.health-scroll .plan-item>b{position:sticky;top:0;display:block;background:var(--bg);padding:9px 0;font-size:13px}
+.health-scroll .checkbox{min-height:44px;line-height:1.35;margin:0;padding:5px;font-size:14px}
+.health-scroll .checkbox:focus-within{outline:2px solid var(--orange);outline-offset:-2px;border-radius:8px}
+#health-selection{font-size:13px;color:var(--white);line-height:1.5;margin:8px 0 0}
 dialog .checklist .checkbox{display:flex;align-items:center;gap:9px}
 #dialog.focused form>.split-watch,#dialog.focused form>.rest-preview:not([hidden]),#dialog.focused form>.quick-reps:not([hidden]){display:flex}
 #dialog.focused form>[data-action=strong-set]{display:block}
