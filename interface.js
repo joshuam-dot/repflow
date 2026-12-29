@@ -6,8 +6,9 @@ const toolRows=[
   ['body-plus','activity','Body progress'],['awards-plus','trophy','Awards & recap'],
   ['layout-plus','layers','Display & shortcuts'],['vault','circle-check','Security & backups']
 ];
-const extraPins=[...toolRows,['health-import','activity','Samsung Health'],['timer','timer','Timer'],['gallery','activity','Photos'],['weekly-coach','history','Review'],['plates','weight','Plates'],['meal-week','book-open','Meal planner']];
+const extraPins=[...toolRows,['recovery-calendar','calendar-days','Recovery calendar'],['health-import','activity','Samsung Health'],['timer','timer','Timer'],['gallery','activity','Photos'],['weekly-coach','history','Review'],['plates','weight','Plates'],['meal-week','book-open','Meal planner']];
 function runTool(name){
+  if(name==='recovery-calendar'){recoveryCalendar();return true;}
   const tools={'calendar-plus':()=>jointCalendar(),'takeaway-plus':restaurantEntry,'gym-desk':gymDesk,'training-review':trainingReview,'accessory-lab':accessoryLab,'sleep-report':sleepReport,'meal-auto':mealAuto,scorecard:monthReport,widgets:widgetEditor,'privacy-desk':privacyDesk,'device-protect':shieldPrompt,'bio-enrol':enrolUnlock,'dry-run':recoveryDrill,'layout-plus':layoutPlus,'ask-repflow':coachDesk,'muscle-plan':musclePlan,'find-all':globalSearch,market:marketDesk,'body-plus':bodyPlus,'awards-plus':awardsPlus,vault:securityCentre,monthly:completeArchive,personal:()=>window.repflowCloud?.personal(),'photo-story':photoStory};
   if(!Object.hasOwn(tools,name))return false;
   const result=tools[name]();result?.catch?.(journalError);return true;

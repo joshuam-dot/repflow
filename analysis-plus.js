@@ -136,6 +136,88 @@ function sleepComparison(){
     return '<p>'+label+' · '+(a.length?averageOf(a.map(x=>x.change))+'% · '+a.length+' lift comparisons':'No matched logs')+'</p>';
   }).join('');
 }
+function readingDates(today){
+  const readings=[
+    ['Sleep',food.days,x=>x?.sleep],
+    ['Steps',prefs.walkSteps,x=>x],
+    ['Resting heart rate',prefs.healthDays,x=>x?.resting]
+  ];
+  return readings.map(([label,data,read])=>{
+    const d=Object.keys(data||{}).filter(d=>/^\d{4}-\d\d-\d\d$/.test(d)&&d<=today&&Number.isFinite(read(data[d]))).sort().at(-1);
+    const age=d?msDays(d,today):null;
+    return '<span>'+label+'</span><b>'+(age===null?'No entry':age===0?'Today':age===1?'Yesterday':age+' days ago')+'</b>';
+  }).join('');
+}
+function recoveryCalendar(selected=dateKey()){
+  const today=dateKey(),month=selected.slice(0,7),start=month+'-01';
+  const end=new Date(localDay(start));end.setMonth(end.getMonth()+1,0);
+  const last=dateKey(end),title=end.toLocaleDateString('en-GB',{month:'long',year:'numeric'});
+  const rows=new Map();
+  const days=Array.from({length:end.getDate()},(_,i)=>{
+    const d=shiftDate(start,i),diary=foodDay(d);
+    const day={d,sleep:diary.sleep,steps:prefs.walkSteps?.[d],sets:0,lifts:[]};
+    rows.set(d,day);
+    return day;
+  });
+  for(const r of allTraining()){
+    const day=rows.get(dayOf(r));
+    if(day){
+      day.lifts.push(r);
+      day.sets+=successfulSets(r);
+    }
+  }
+  const recorded=days.filter(x=>x.d<=today);
+  const mean=k=>averageOf(recorded.map(x=>x[k]).filter(Number.isFinite));
+  const cells=days.map(({d,sleep,steps,sets},i)=>{
+    const future=d>today;
+    const blank=future||!Number.isFinite(sleep)&&!Number.isFinite(steps);
+    const hours=blank?'':Number.isFinite(sleep)?Math.round(sleep*10)/10+'h':'—';
+    const walk=blank?'':Number.isFinite(steps)?(steps<1000?steps:steps>=100000?Math.round(steps/1000)+'k':Math.round(steps/100)/10+'k'):'—';
+    const label=future?d:[d,Number.isFinite(sleep)?sleep+' hours sleep':'No sleep entry',Number.isFinite(steps)?steps+' steps':'No steps entry',sets+' sets'].join(' · ');
+    return btn('read-day:'+d,'<b>'+ (i+1)+'</b><span>'+hours+'</span><small>'+walk+'</small>',
+      'recovery-cell'+(sets&&!future?' lifted':''),label,future);
+  });
+  modal('Recovery calendar',`
+    <div class="row recovery-nav">${btn('recovery-prev',icon('chevron-left',18),'toolbtn','Previous month')}
+      <b>${esc(title)}</b>${btn('recovery-next',icon('chevron-right',18),'toolbtn','Next month',month===today.slice(0,7))}</div>
+    <div class="row recovery-key"><span>Sleep (h) · steps (k = 1,000)<br>● Lifting day · — missing</span>${btn('recovery-today','Today','toolbtn')}</div>
+    <div class="recovery-grid">${['Mo','Tu','We','Th','Fr','Sa','Su'].map(x=>'<span>'+x+'</span>').join('')}
+      ${'<i></i>'.repeat(msDays(monday(start),start))}${cells.join('')}</div>
+    <section id="recovery-info" aria-live="polite"></section>
+    <div class="plan-item"><h3>${month===today.slice(0,7)?'Month so far':'Month summary'}</h3>
+      <p>${recorded.filter(x=>x.sets>0).length} lifting days · ${recorded.reduce((s,x)=>s+x.sets,0)} sets</p>
+      <p>${mean('sleep')??'—'} h average across ${recorded.filter(x=>Number.isFinite(x.sleep)).length} nights<br>
+      ${mean('steps')==null?'—':Math.round(mean('steps')).toLocaleString('en-GB')} steps per recorded day · ${recorded.filter(x=>Number.isFinite(x.steps)).length} days</p>
+      <p class="hint">Includes saved lifts from all plans. Skipped, failed and drop sets don’t count. Today’s readings may be partial.</p></div>
+    ${btn('sleep-report','Weekly recovery','secondary wide')}${btn('health-import','Update Samsung readings','secondary wide')}`);
+  const controls=[...dialog.querySelectorAll('.recovery-cell')];
+  function pick(d,scroll){
+    const {sleep,steps,sets,lifts}=rows.get(d),readings=prefs.healthDays?.[d]||{};
+    const energy=foodDay(d).energy,rest=readings.resting;
+    const prior=Array.from({length:28},(_,i)=>prefs.healthDays?.[shiftDate(d,-i-1)]?.resting).filter(Number.isFinite);
+    const avg=averageOf(prior),diff=Number.isFinite(rest)&&prior.length>=7?round(rest-avg):null;
+    const activities=(prefs.activities||[]).filter(x=>x.date===d&&!x.planned);
+    const more=Object.keys(healthMetrics).filter(k=>k!=='resting'&&Number.isFinite(readings[k]));
+    const sleepText=Number.isFinite(sleep)?Math.floor(Math.round(sleep*60)/60)+'h '+Math.round(sleep*60)%60+'m':'—';
+    const heart=Number.isFinite(rest)?rest+' bpm':'—';
+    controls.forEach((b,i)=>b.setAttribute('aria-pressed',String(days[i].d===d)));
+    const panel=$('#recovery-info');
+    panel.innerHTML=`<div class="row"><h3>${esc(dayLabel(d))}</h3><b>${sets} sets</b></div>
+      <div class="reading-list"><span>Sleep</span><b>${sleepText}</b><span>Steps</span><b>${Number.isFinite(steps)?steps.toLocaleString('en-GB'):'—'}</b>
+      <span>Resting heart rate</span><b>${heart}</b>${Number.isFinite(energy)?'<span>Energy</span><b>'+energy+'/4</b>':''}</div>
+      ${diff!=null?'<p>Resting rate · '+(diff>0?'+':'')+diff+' bpm vs '+avg+' bpm average from '+prior.length+' of the previous 28 days.</p>':Number.isFinite(rest)?'<p>Log 7 readings in the previous 28 days to compare resting rates.</p>':''}
+      ${more.length?'<details class="checklist"><summary>More health readings</summary><p>'+more.map(k=>metricLabel(k,readings[k])).join(' · ')+'</p><p>Sleep stages and workout pulse are for the longest recorded sessions.</p></details>':''}
+      ${lifts.map(r=>'<p><b>'+esc(r.name)+'</b><br>'+esc(summary(r))+'</p>').join('')}
+      ${activities.map(x=>'<p>'+esc(x.type)+' · '+Number(x.minutes)+' min</p>').join('')}
+      ${!lifts.length&&!activities.length?'<p>No training logged.</p>':''}`;
+    if(scroll)panel.querySelector('.reading-list').scrollIntoView({block:'nearest'});
+  }
+  controls.forEach((b,i)=>b.onclick=()=>pick(days[i].d,true));
+  $('[data-action=recovery-prev]').onclick=()=>recoveryCalendar(shiftDate(start,-1));
+  $('[data-action=recovery-next]').onclick=()=>recoveryCalendar(shiftDate(last,1));
+  $('[data-action=recovery-today]').onclick=()=>recoveryCalendar(today);
+  pick(selected,false);
+}
 function sleepReport(){
   const end=dateKey(),aim=+prefs.sleepAim||8,rows=recoveryRows(),mode=foodDay(end).mode||food.mode;
   const series=Array.from({length:28},(_,i)=>{
@@ -148,7 +230,10 @@ function sleepReport(){
   modal('Weekly recovery',`<p>${recent[0].d} – ${end} · ${esc(mode)}</p>
     <div class="plan-item"><b>${mean} h average · ${nights.length} nights</b><p>${nights.length?'Shortfall vs your goal · '+round(nights.reduce((s,x)=>s+Math.max(0,aim-x.sleep),0))+' h':'Set your own target and log sleep.'}</p>
     <p>${nights.length>1?'Typical variation · '+round(Math.sqrt(nights.reduce((s,x)=>s+(x.sleep-mean)**2,0)/nights.length))+' h':'Two nights needed for consistency.'}</p>
-    <p>Today · ${Number(prefs.walkSteps?.[end])||0} ${goal?' / '+Number(goal):''} steps</p>
+    <p>Today · ${Number.isFinite(prefs.walkSteps?.[end])?prefs.walkSteps[end]+(goal?' / '+Number(goal):'')+' steps':'No step count recorded'}</p>
+    ${btn('recovery-calendar','Recovery calendar','primary wide')}
+    <h3 class="spaced">Latest entries</h3><div class="reading-list">${readingDates(end)}</div>
+    <p class="hint">Dates include manual entries. ${prefs.healthImported?'Last health import · '+esc(prefs.healthImported)+'. ':''}Samsung readings refresh when you import them.</p>
     ${btn('readiness','Morning check-in','secondary wide')+btn('health-import','Update Samsung readings','secondary wide')}</div>
     <h3>Resting heart rate · 28 days</h3>${barSeries(series.map(x=>x.rest))}<p>Last 7 days · ${avg(recent,'rest')} bpm · previous 7 · ${avg(series.slice(14,21),'rest')} bpm</p>
     <h3>Four weeks of recovery and lifting</h3>
