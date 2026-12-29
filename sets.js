@@ -210,14 +210,14 @@ function updateMethods(r,data) {
   });
   if(!r.methods.some(Boolean))delete r.methods;
 }
-function plateChange(from,bar,sizes,to,stock=prefs.plateCounts) {
-  if(from===''||!Number.isFinite(+from)||+from>2000)return '';
-  const prev=boundedPlates(+from,bar,sizes,stock);
+function plateChange(from,bar,sizes,to,stock=prefs.plateCounts,u='kg') {
+  if(from===''||!Number.isFinite(+from)||+from>loadInUnit(2000,u))return '';
+  const prev=boundedPlates(+from,bar,sizes,stock,u);
   if(prev?.length!==1||prev[0].kg!==+from)return '<p>Check the starting load against your bar and plates.</p>';
   const a=prev[0].plates;let i=0;
   while(i<a.length&&a[i]===to[i])i++;
   function group(values){
-    return [...new Set(values)].map(n=>values.filter(v=>v===n).length+' × '+n+' kg').join(', ');
+    return [...new Set(values)].map(n=>values.filter(v=>v===n).length+' × '+n+' '+u).join(', ');
   }
   const steps=[a.length>i?'Remove '+group(a.slice(i).reverse()):'',to.length>i?'Add '+group(to.slice(i)):''].filter(Boolean);
   return '<p class="hint">Per side · '+(steps.join(' then ')||'No change')+'</p>';

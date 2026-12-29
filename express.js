@@ -216,11 +216,13 @@ function installWorkoutGuard(){
   };
   document.addEventListener('click',protect,true);
 }
-function boundedPlates(total,bar,sizes,stock){
-  if(!stock||!sizes.some(n=>stock[n]!=null))return plateLoad(total,bar,sizes);
-  if(total<bar||total>2000)return null;
+function boundedPlates(total,bar,sizes,stock,u='kg'){
+  if(!stock||!sizes.some(n=>stock[n]!=null))return plateLoad(total,bar,sizes,u);
+  if(!Number.isFinite(total)||!Number.isFinite(bar)||bar<0||total<bar||total>loadInUnit(2000,u))return null;
   const target=Math.round(100*(total-bar)),limit=target+2*Math.max(...sizes)*100;
-  const options=new Map([[0,[]]]);
+  // Keep a link to each shorter combination. Materialising a full plate
+  // array for every reachable total wastes memory with fractional plates.
+  const options=new Map([[0,{count:0}]]);
   for(const n of sizes){
     const step=Math.round(n*200);
     let count=Math.min(Math.floor(limit/step),stock[n]??Infinity);
@@ -228,26 +230,29 @@ function boundedPlates(total,bar,sizes,stock){
       const take=Math.min(batch,count);count-=take;
       for(const [sum,items] of [...options]){
         const dest=sum+take*step,prior=options.get(dest);
-        if(dest>limit||prior&&prior.length<=items.length+take)continue;
-        options.set(dest,items.concat(Array(take).fill(n)));
+        if(dest>limit||prior&&prior.count<=items.count+take)continue;
+        options.set(dest,{count:items.count+take,prev:items,n,take});
       }
     }
   }
   let below=0,above=Infinity;
   for(const n of options.keys()){if(n<=target&&n>below)below=n;if(n>=target&&n<above)above=n;}
-  return [...new Set([below,above])].filter(Number.isFinite).map(n=>({kg:round(bar+n/100),plates:options.get(n)}));
+  return [...new Set([below,above])].filter(Number.isFinite).map(n=>{
+    const plates=[];
+    for(let x=options.get(n);x.prev;x=x.prev)for(let i=0;i<x.take;i++)plates.push(x.n);
+    return {kg:round(bar+n/100),plates:plates.reverse()};
+  });
 }
-function inventoryInputs(){
-  return '<details class="checklist"><summary>Limit available pairs</summary><p>Leave blank for unlimited. Enter 0 if unavailable.</p><div class="fields plate-counts">'+plateSizes.map(n=>'<label>'+n+' kg<input type="number" inputmode="numeric" min="0" max="99" step="1" data-count="'+n+'" value="'+esc(prefs.plateCounts?.[n]??'')+'"></label>').join('')+'</div></details>';
+function inventoryInputs(sizes,u,counts){
+  return '<details class="checklist"><summary>Limit available pairs</summary><p>Leave blank for unlimited. Enter 0 if unavailable.</p><div class="fields plate-counts">'+sizes.map(n=>'<label>'+n+' '+u+'<input type="number" inputmode="numeric" min="0" max="99" step="1" data-count="'+n+'" value="'+esc(counts?.[n]??'')+'"></label>').join('')+'</div></details>';
 }
-function savePlateCounts(sheet){
+function plateCountsFrom(sheet){
   const values={};
   for(const el of sheet.querySelectorAll('[data-count]')){
-    if(!el.checkValidity())return false;
+    if(!el.checkValidity())return null;
     if(el.value!=='')values[el.dataset.count]=+el.value;
   }
-  if(JSON.stringify(values)!==JSON.stringify(prefs.plateCounts||{})){prefs.plateCounts=values;storePrefs();}
-  return true;
+  return values;
 }
 function photoPanel(e){
   const key='lift-'+e.id;

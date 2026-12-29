@@ -106,11 +106,8 @@ function entryLoad(e,kg,factor=pairFactor(e)){
   return label==null?displayLoad(kg*factor):round(label*factor);
 }
 function readLoad(e,v,factor=pairFactor(e)){
-  if(factor===2&&prefs.pounds){
-    const kg=loadInKg(+v/2,'lb');
-    if(equipmentLabel(e,kg)===+v/2)return kg;
-  }
-  return round(inputLoad(+v)/factor);
+  // Split a combined pair before rounding the kg value of one dumbbell.
+  return inputLoad(+v/factor);
 }
 const eachLabel=e=>pairFactor(e)===2?'Combined pair':prefs.pairEntry?.[e.id]===1?'Per hand':'Weight';
 function checkReps(e,counts){

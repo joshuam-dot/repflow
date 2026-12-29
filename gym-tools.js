@@ -202,62 +202,141 @@ function loadToolContext(e){
     (pair&&!blocked?'<p class="hint">Enter one dumbbell per hand. '+(combined?'Your workout uses the combined pair in '+unit()+'.':'Your workout uses '+unit()+' per hand.')+'</p>':'');
   return {intro,read,field,pair,combined,blocked};
 }
+const poundPlateSizes=[55,45,35,25,10,5,2.5,1.25,.5,.25];
 function showPlates(e) {
   const context=loadToolContext(e),{pair,combined}=context;
-  const gear=localList(plateKey,{}),available=Array.isArray(gear.sizes)?gear.sizes:[20,15,10,5,2.5,1.25];
-  const bar=Number.isFinite(gear.bar)?gear.bar:20,handle=Number.isFinite(gear.handle)?gear.handle:'';
+  const where=clockId(),gym=prefs.gym,workoutUnit=unit();
   const saved=e&&!context.blocked?draftSets(state,e,week()):[];
   const previous=saved.findLast((x,i)=>!['skip','sides'].includes(state.pendingMethods?.[detailId(e)]?.[i]?.kind));
   const sheet=helper('Plate calculator',`
     ${context.intro}
+    <label class="tool-label">Plate set<select id="plate-unit" name="plateUnit"><option value="kg">Kilograms (kg)</option><option value="lb">Pounds (lb)</option></select></label>
     <div class="plate-inputs">
-      <label>${pair?'Per hand':'Total weight'} (kg)${number('total','',0,2000,.01,'placeholder="Target"')}</label>
-      <label>${pair?'Handle':'Bar'} (kg)${number('bar',pair?handle:bar,0,200,.01,'placeholder="Empty"')}</label>
+      <label>${pair?'Per hand':'Total weight'} (<span data-plate-unit></span>)${number('total','',0,2000,.01,'placeholder="Target"')}</label>
+      <label>${pair?'Handle':'Bar'} (<span data-plate-unit></span>)${number('bar','',0,200,.01,'placeholder="Empty"')}</label>
     </div>
     ${pair?'<label class="checkbox"><input type="checkbox" id="both-handles" checked '+(combined?'disabled':'')+'> Load two matching handles</label>':''}
-    <label class="tool-label">Currently loaded${pair?' per hand':''} (kg)<input id="from-load" type="number" min="0" max="2000" step=".01" inputmode="decimal" value="${previous?.[0]??''}" placeholder="Optional"></label>
+    <label class="tool-label">Currently loaded${pair?' per hand':''} (<span data-plate-unit></span>)<input id="from-load" type="number" min="0" max="2000" step=".01" inputmode="decimal" placeholder="Optional"></label>
+    <p id="plate-notice" class="hint" role="alert" hidden></p>
     <div id="plate-output" aria-live="polite"></div>
-    <h3>Available plates (kg)</h3>
-    <div class="plate-options">${plateSizes.map(kg=>`<label><input type="checkbox" value="${kg}" ${available.includes(kg)?'checked':''}><span>${kg}</span></label>`).join('')}</div>
-    ${inventoryInputs()}<p class="hint">${pair?'Include the empty handle. Two handles share your available plate pairs.':'Total includes the bar.'} Bar, handle and plates are remembered on this device.</p>`);
-  const total=sheet.querySelector('[name=total]'),barInput=sheet.querySelector('[name=bar]');
-  total.value=context.read();
-  const picker=sheet.querySelector('#load-source');
-  if(picker)picker.oninput=()=>{total.value=context.read();};
-  const output=$('#plate-output');
-  function draw(){
-    const sizes=[...sheet.querySelectorAll('.plate-options input:checked')].map(el=>+el.value);
+    <h3>Available plates (<span data-plate-unit></span>)</h3>
+    <div class="plate-options"></div>
+    <div id="plate-stock"></div><p class="hint">${pair?'Include the empty handle. Two handles share your available plate pairs.':'Total includes the bar.'} Each plate set keeps its own bar, handle and inventory. Switching sets converts the target and current load.</p>`);
+  const total=sheet.querySelector('[name=total]'),barInput=sheet.querySelector('[name=bar]'),from=sheet.querySelector('#from-load');
+  const picker=sheet.querySelector('#load-source'),units=sheet.querySelector('#plate-unit');
+  const output=sheet.querySelector('#plate-output'),notice=sheet.querySelector('#plate-notice');
+  const options=sheet.querySelector('.plate-options'),inventory=sheet.querySelector('#plate-stock');
+  let u=prefs.plateUnit==='lb'?'lb':'kg',gearKey,countsKey,gear,observedGear;
+  function warn(text){
+    notice.hidden=!text;notice.textContent=text;
+  }
+  // Recover a quarter-pound label only if it maps back to exactly the saved
+  // kg value. Preserve a typed pound value through repeated unit switches.
+  function fromKg(kg,raw){
+    if(kg==='')return {kg:'',lb:''};
+    const lb=loadInUnit(kg,'lb'),quarter=round(Math.round(lb*4)/4);
+    const exact=validLoadLabel(raw,kg)?raw:e&&equipmentLabel(e,kg,'lb');
+    return {kg,lb:exact??(validLoadLabel(quarter,kg)?quarter:lb)};
+  }
+  function target(){
+    const raw=context.field()?.value;
+    return fromKg(context.read(),prefs.pounds&&raw?+raw/(combined?2:1):null);
+  }
+  function entered(field){
+    if(!field.value)return {kg:'',lb:''};
+    const v=+field.value;
+    return u==='lb'?{lb:v,kg:loadInKg(v,u)}:fromKg(v);
+  }
+  let working=target(),current=fromKg(previous?.[0]??'');
+  function selectSet(){
+    const lb=u==='lb',catalog=lb?poundPlateSizes:plateSizes;
+    gearKey=lb?plateKey+'.lb':plateKey;countsKey=lb?'plateCountsLb':'plateCounts';
+    const stored=localList(gearKey,{});
+    observedGear=rawValue(gearKey);
+    gear={bar:Number.isFinite(stored.bar)?stored.bar:lb?45:20,handle:Number.isFinite(stored.handle)?stored.handle:'',
+      sizes:Array.isArray(stored.sizes)?stored.sizes:lb?[45,35,25,10,5,2.5]:[20,15,10,5,2.5,1.25]};
+    units.value=u;sheet.querySelectorAll('[data-plate-unit]').forEach(s=>s.textContent=u);
+    total.max=from.max=loadInUnit(2000,u);barInput.max=loadInUnit(200,u);
+    total.value=working[u];from.value=current[u];barInput.value=pair?gear.handle:gear.bar;
+    options.innerHTML=catalog.map(n=>`<label><input type="checkbox" value="${n}" ${gear.sizes.includes(n)?'checked':''}><span>${n}</span></label>`).join('');
+    inventory.innerHTML=inventoryInputs(catalog,u,prefs[countsKey]);
+    draw();
+  }
+  function saveSetting(k,value){
+    const before=prefs[k];prefs[k]=value;
+    if(storePrefs())return true;
+    if(before===undefined)delete prefs[k];else prefs[k]=before;
+    warn('Settings could not be saved. Check storage or reload the latest changes.');
+    return false;
+  }
+  const valid=el=>!el.validity.badInput&&(!el.value||el.validity.valid&&!(u==='lb'&&+el.value>0&&+el.value<.02));
+  const workoutValue=amount=>u==='lb'&&prefs.pounds?round(amount*(combined?2:1)):entryLoad(e,loadInKg(amount,u));
+  function draw(changed){
+    output.replaceChildren();
+    const sizes=[...options.querySelectorAll('input:checked')].map(el=>+el.value);
     const both=sheet.querySelector('#both-handles')?.checked;
-    if(!barInput.checkValidity()){output.textContent=pair?'Enter the empty weight of one handle.':'Enter the bar weight.';return;}
+    const counts=plateCountsFrom(sheet);
+    if(!counts){output.textContent='Enter 0–99 pairs.';return;}
+    if(changed&&inventory.contains(changed)){
+      if(!saveSetting(countsKey,counts))return;
+      warn('');
+    }
+    const hasBar=valid(barInput)&&barInput.value!=='';
+    if((changed===barInput&&hasBar)||(changed&&options.contains(changed))){
+      if(observedGear!==rawValue(gearKey)){
+        warn('Equipment changed in another window. Reopen the calculator.');return;
+      }
+      const updated={...gear,sizes};
+      if(hasBar)updated[pair?'handle':'bar']=+barInput.value;
+      try{
+        const data=JSON.stringify(updated);
+        localStorage.setItem(gearKey,data);observedGear=data;gear=updated;warn('');
+      }catch{warn('Equipment could not be saved. These changes are for this preview only.');}
+    }
+    if(!hasBar){output.textContent=pair?'Enter the empty weight of one handle.':'Enter the bar weight.';return;}
     if(!sizes.length){output.textContent='Select at least one plate size.';return;}
-    try { localStorage.setItem(plateKey,JSON.stringify({bar:pair?bar:+barInput.value,handle:pair?+barInput.value:handle,sizes})); } catch {}
-    if(!total.checkValidity()){output.textContent='Enter the total to see plates per side.';return;}
-    if(!$('#from-load').checkValidity()){output.textContent='Check the currently loaded weight.';return;}
-    if(!savePlateCounts(sheet)){output.textContent='Enter 0–99 pairs.';return;}
-    const stock=both?Object.fromEntries(Object.entries(prefs.plateCounts||{}).map(([kg,n])=>[kg,Math.floor(n/2)])):prefs.plateCounts;
-    const loads=boundedPlates(+total.value,+barInput.value,sizes,stock)?.filter(x=>x.kg<=2000);
+    if(!valid(total)||!total.value){output.textContent='Enter the total to see plates per side.';return;}
+    if(!valid(from)){output.textContent='Check the currently loaded weight.';return;}
+    const stock=both?Object.fromEntries(Object.entries(counts).map(([n,v])=>[n,Math.floor(v/2)])):counts;
+    const loads=boundedPlates(+total.value,+barInput.value,sizes,stock,u)?.filter(x=>x.kg<=+total.max);
     if(!loads?.length){output.textContent=pair?'Target is lighter than the empty handle.':'Target is lighter than the bar. Check your bar weight.';return;}
     const input=context.field();
-    output.innerHTML=(!loads.some(l=>l.kg===+total.value)?'<p>Exact load unavailable. Nearest totals</p>':'')+loads.map(({kg,plates})=>{
-      const counts=[...new Set(plates)].map(n=>[n,plates.filter(x=>x===n).length]);
+    output.innerHTML=(!loads.some(l=>l.kg===+total.value)?'<p>Exact load unavailable. Nearest totals</p>':'')+loads.map(({kg:amount,plates})=>{
+      const groups=[...new Set(plates)].map(n=>[n,plates.filter(x=>x===n).length]);
+      const entry=input?workoutValue(amount):null;
       return `<div class="plate-load">
-        <div class="row"><strong>${kg} kg ${pair?'per hand':'total'}</strong>${input?btn('apply-kg:'+kg,'Use weight','textbutton'):''}</div>
-        ${both?'<p class="hint">'+(input&&combined&&!prefs.pounds?'Enters ':'')+round(kg*2)+' kg combined · '+plates.length*4+' plates for both handles</p>':''}
-        ${input&&prefs.pounds?'<p class="hint">Enters '+entryLoad(e,kg)+' '+unit()+(combined?' combined':pair?' per hand':'')+'</p>':''}
-        <div>${plates.length?(pair?'Each end per handle':'Each side')+' · '+counts.map(([n,count])=>count+' × '+n+' kg').join(' + '):pair?'Handle only':'Bar only'}</div>
-        ${plateChange($("#from-load").value,+barInput.value,sizes,plates,stock)}
-        ${plates.length?`<div class="sleeve" aria-hidden="true">${plates.slice(0,12).map(n=>`<i style="height:${20+Math.min(n,20)*1.7}px;background:${n>=25?'#e35d54':n>=20?'#5f89df':n>=15?'#fbbb36':n>=10?'#439e7a':'#ddd'}"></i>`).join('')}</div>`:''}
+        <div class="row"><strong>${amount} ${u} ${pair?'per hand':'total'}</strong>${input?btn('apply-'+u+':'+amount,'Use weight','textbutton'):''}</div>
+        ${both?'<p class="hint">'+(input&&combined&&unit()===u?'Enters ':'')+round(amount*2)+' '+u+' combined · '+plates.length*4+' plates for both handles</p>':''}
+        ${input&&unit()!==u?'<p class="hint">Enters '+entry+' '+unit()+(combined?' combined':pair?' per hand':'')+'</p>':''}
+        <div>${plates.length?(pair?'Each end per handle':'Each side')+' · '+groups.map(([n,count])=>count+' × '+n+' '+u).join(' + '):pair?'Handle only':'Bar only'}</div>
+        ${plateChange(from.value,+barInput.value,sizes,plates,stock,u)}
+        ${plates.length?`<div class="sleeve" aria-hidden="true">${plates.slice(0,12).map(n=>loadInKg(n,u)).map(n=>`<i style="height:${20+Math.min(n,20)*1.7}px;background:${n>=24.9?'#e35d54':n>=20?'#5f89df':n>=15?'#fbbb36':n>=10?'#439e7a':'#ddd'}"></i>`).join('')}</div>`:''}
       </div>`;
     }).join('');
     output.querySelectorAll('button').forEach(b=>b.onclick=()=>{
-      if(!input||input!==context.field())return;
-      input.value=entryLoad(e,+b.dataset.action.split(':')[1]);
+      if(!b.isConnected||!input||input!==context.field())return;
+      if(where!==clockId()||gym!==prefs.gym||workoutUnit!==unit()||observedGear!==rawValue(gearKey)||
+        $('#rf-conflict')||!currentStorage([key,coachKey]))return warn('Workout or equipment changed. Reopen the calculator.');
+      const value=+b.dataset.action.split(':')[1];
+      input.value=workoutValue(value);
       input.dispatchEvent(new Event('input',{bubbles:true}));sheet.close();
     });
   }
-  sheet.oninput=draw;
-  sheet.addEventListener('close',()=>{sheet.oninput=null;},{once:true});
-  draw();
+  units.onchange=()=>{
+    if(!valid(total)||!valid(from)||!valid(barInput)||!plateCountsFrom(sheet)){
+      units.value=u;warn('Check your entries before switching plate sets.');return;
+    }
+    u=units.value;warn('');saveSetting('plateUnit',u);selectSet();
+  };
+  sheet.oninput=event=>{
+    const el=event.target;
+    if(el===units)return;
+    if(el===picker){working=target();total.value=working[u];}
+    if(el===total&&valid(total))working=entered(total);
+    if(el===from&&valid(from))current=entered(from);
+    draw(el);
+  };
+  selectSet();
 }
 function recordMessage(e,editing) {
   if(editing||records(state,e.id,week()).current?.loadMode) return '';

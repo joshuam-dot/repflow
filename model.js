@@ -180,9 +180,12 @@ function trainingStats(rows) {
   return {sets,reps,best,points:[...weeks.values()].sort((a,b)=>a.week-b.week)};
 }
 // Compute the fewest plates on ONE side. Integer hundredths keep fractional plates exact.
-function plateLoad(total,bar,available) {
-  if (![total,bar].every(x=>Number.isFinite(x)&&x>=0&&x<=2000)||total<bar) return null;
-  const sizes=[...new Set(available.map(n=>Math.round(n*100)))].filter(n=>n>=25&&n<=5000).sort((a,b)=>b-a);
+// Keep the entire calculation in the plate's native unit. The legacy
+// result key "kg" is the numeric total in that unit.
+function plateLoad(total,bar,available,u='kg') {
+  const max=u==='lb'?4409.25:2000;
+  if (![total,bar].every(x=>Number.isFinite(x)&&x>=0&&x<=max)||total<bar) return null;
+  const sizes=[...new Set(available.map(n=>Math.round(n*100)))].filter(n=>n>=25&&n<=(u==='lb'?5500:5000)).sort((a,b)=>b-a);
   if(!sizes.length) return null;
   const goal=Math.round((total-bar)*100)/2;
   const step=sizes.reduce((a,b)=>{while(b) [a,b]=[b,a%b];return a;});
