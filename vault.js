@@ -38,8 +38,10 @@ function allowReplace(next,pack={}){
   const newer=state.history.filter(r=>!(incoming.get(detailId(r,r.week))>=r.time)).length;
   const newerDays=pack.nutrition&&Object.keys(food.days).some(d=>d>pack.created);
   const newerHealth=pack.settings&&(prefs.healthRevision||0)>(pack.settings.healthRevision||0);
-  if(!newer&&!newerDays&&!newerHealth&&!Object.keys(state.drafts||{}).some(k=>!next.drafts?.[k]))return true;
-  return confirm('Older or incomplete copy. '+newer+' local lift records may be lost or rolled back. Check unfinished sets and private data too. Replace anyway?');
+  const affected=unmatchedRecords(workoutInventory(state),workoutInventory(next));
+  if(!newer&&!newerDays&&!newerHealth&&!affected.length)return true;
+  return confirm('Older or incomplete copy. Local records may be lost or rolled back.\n'+
+    [newer?'Logged lifts · '+newer:'',...affected,newerDays?'Newer diary entries':'',newerHealth?'Newer health readings':''].filter(Boolean).join('\n')+'\nReplace anyway?');
 }
 function copyReminder(){
   const count=state.history.length,step=Math.floor(count/25),last=localList('repflow.archive',{});

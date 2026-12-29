@@ -192,7 +192,7 @@ async function recoveryDrill(){
       const counts=[3,6].map(n=>{const sim={...preview,split:n};return n+' days · '+workout(sim,...sim.positions[n].slice().reverse()).length+' exercises on saved day';});
       if(!form.isConnected||!dialog.open||$('#privacy-screen'))return;
       securityEvent('Archive test passed');
-      modal('Recovery test passed','<p>'+pack.created+' · '+preview.history.length+' lifts · '+Object.keys(pack.nutrition?.days||{}).length+' diary days · '+(pack.measurements?.length||0)+' measurements</p><p>'+counts.join('<br>')+'</p>'+historyDiff(preview)+'<p>No data changed.</p>'+btn('privacy-desk','Done','primary wide'));
+      modal('Recovery test passed','<p>Preview only. No workouts or personal records changed.</p>'+historyDiff(preview,pack)+'<p>'+counts.join('<br>')+'</p>'+btn('privacy-desk','Done','primary wide'));
     }catch{if(form.isConnected)$('#error').textContent='Unable to verify this file. Check the passphrase and try again.';}
   });
 }

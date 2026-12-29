@@ -12,6 +12,8 @@ function toolSections(){
 }
 const toolAliases={
   'app-status':'update check offline files download app status version repair',
+  'dry-run':'recovery test check verify encrypted file backup',
+  'verify-json':'test check backup workout file',
   'compare-days':'recovery compare lifting training days sleep energy steps soreness',
   'past-accessories':'retired accessory return bring back restore once recurring',
   'compare-sets':'compare same weight sets reps history previous matches',
@@ -38,6 +40,7 @@ function toolDirectory(){
   const tools=[...toolSections().flatMap(([,links])=>links),...extraPins,
     ...(window.repflowAppStatus?[['app-status','download','Updates & offline files']]:[]),
     ['screen-layout','layers','Choose layout'],['release','zap','What’s new'],
+    ['dry-run','circle-check','Test encrypted backup'],['verify-json','history','Verify workout JSON'],
     ['settings','settings','Settings'],
     ['privacy','circle-check','Privacy PIN'],['coaching','dumbbell','Coaching & equipment'],
     ['schedule-setup','calendar-days','Schedule & reminders'],['transfer','history','Encrypted transfer'],

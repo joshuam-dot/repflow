@@ -381,7 +381,7 @@
           const raw=await snapshotPersonal(path===workoutFile),local=JSON.parse(raw);
           if(!box.isConnected||!dialog.open||document.hidden||$('#privacy-screen'))return;
           const describe=x=>x.workouts.history.length+' lifts · '+Object.keys(x.nutrition?.days||{}).length+' diary days · '+(x.measurements?.length||0)+' measurements';
-          modal('Compare personal copies','<p data-private-review>This device · '+describe(local)+'</p>'+(other?'<p>Cloud · '+other.created+' · '+describe(other)+'</p>'+historyDiff(other.workouts)+btn('get-personal','Download encrypted cloud copy','secondary wide'):'<p>No personal archive yet.</p>')+
+          modal('Compare personal copies','<p data-private-review>This device · '+describe(local)+'</p>'+(other?'<p>Cloud · '+other.created+' · '+describe(other)+'</p>'+historyDiff(other.workouts,other,true)+btn('get-personal','Download encrypted cloud copy','secondary wide'):'<p>No personal archive yet.</p>')+
             '<p>Saving makes this device the latest version. '+(f.has('auto')?'Automatic uploads will run during this session.':'Save once only.')+'</p><label class="checkbox"><input type="checkbox" required> I have kept my passphrase and reviewed both copies</label>'+submit('Save encrypted copy'),async()=>{
               if(link?.session!==active.session||$('#privacy-screen')||document.hidden||uploading)return $('#error').textContent='Wait and compare again.';
               const u={path,session:active.session,sha:remote?.sha,secret,auto:f.has('auto')};

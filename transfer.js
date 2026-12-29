@@ -183,7 +183,7 @@ function encryptedFile(restore) {
         if(data.get('bundle').size>20000000)throw Error();const restored=await unseal(await data.get('bundle').text(),secret);
         if(!form.isConnected||!dialog.open)return;
         const categories=[restored.settings?'device settings':'',restored.nutrition?'nutrition':'',restored.measurements?'measurements':''].filter(Boolean);
-        modal('Integrity check passed',`${historyDiff(restored.workouts)}${selectiveButton(restored.workouts)}<p>Created ${restored.created} · ${restored.workouts.history.length} lifts · ${restored.workouts.accessories.length} accessories.</p>
+        modal('Integrity check passed',`${historyDiff(restored.workouts,restored)}${selectiveButton(restored.workouts)}
           <p>Restoring replaces both workout programs${categories.length?' and '+categories.join(', '):''}. An active cloud connection will back up the restored workouts. Export your current records first to keep a separate copy.</p>
           <label class="checkbox"><input type="checkbox" required> Replace these records on this device</label>${submit('Restore verified file')}${btn('close','Close without restoring','secondary wide')}`,()=>restoreBundle(restored));bindSelective(restored.workouts);
       }

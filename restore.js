@@ -26,7 +26,88 @@ function dailyCopy(){
     const keys=s.getAllKeys();keys.onsuccess=()=>keys.result.slice(0,-14).forEach(k=>s.delete(k));
   })).then(()=>{dailyProblem=false;}).catch(()=>{dailyProblem=true;lastDaily='';});
 }
-function historyDiff(incoming){
+// Keep saved drafts separate from finished lifts. Timed sets and custom
+// programs live outside history and can change even when all lifts match.
+function workoutInventory(data){
+  const timed=[],custom=[];
+  let latest=null;
+  function include(r){
+    if(Number.isFinite(new Date(r.time).getTime())&&(latest==null||r.time>latest))latest=r.time;
+  }
+  for(const r of data.history)include(r);
+  for(const e of data.timedExercises||[])for(const r of e.log){
+    include(r);timed.push(JSON.stringify([e.id,r.w,r.time,r.seconds,r.kg]));
+  }
+  for(const program of data.routines||[])for(const d of program.days)for(const e of d.lifts)for(const r of e.logs){
+    include(r);custom.push(JSON.stringify([program.name,d.name,e.name,r.cycle,r.time,r.weights,r.reps]));
+  }
+  const drafts=Object.entries(data.drafts||{}).flatMap(([id,sets])=>sets.map((set,i)=>
+    JSON.stringify([id,i,set,data.pendingMethods?.[id]?.[i]??null,data.draftRest?.[id]?.[i]??null])));
+  const recurring=data.accessories.filter(a=>a.until==null);
+  return {latest:latest==null?null:dateKey(new Date(latest)),timed,custom,drafts,recurring:recurring.length,
+    sets:data.history.reduce((sum,r)=>sum+r.reps.length,0)};
+}
+function unmatchedRecords(local,copy){
+  const categories=[['drafts','unfinished sets'],['timed','timed sets'],['custom','custom lift logs']];
+  const result=[];
+  for(const [key,label] of categories){
+    const counts=new Map();
+    for(const x of copy[key])counts.set(x,(counts.get(x)||0)+1);
+    let different=0;
+    for(const x of local[key]){
+      if(counts.get(x))counts.set(x,counts.get(x)-1);
+      else different++;
+    }
+    if(different)result.push(label+' · '+different);
+  }
+  return result;
+}
+function backupContents(left,right,pack,upload){
+  const here=workoutInventory(left),copy=workoutInventory(right);
+  const rows=[
+    ['Latest workout',here.latest||'—',copy.latest||'—'],
+    ['Logged lifts',left.history.length,right.history.length],
+    ['Set entries',here.sets,copy.sets],
+    ['Unfinished sets',here.drafts.length,copy.drafts.length],
+    ['Timed sets',here.timed.length,copy.timed.length],
+    ['Custom lift logs',here.custom.length,copy.custom.length],
+    ['Weekly accessories',here.recurring,copy.recurring],
+    ['Accessory groups',left.accessoryGroups?.length||0,right.accessoryGroups?.length||0]
+  ];
+  const differences=unmatchedRecords(here,copy);
+  const older=here.latest&&(!copy.latest||here.latest>copy.latest);
+  const personal=[];
+  const count=(n,one,many=one+'s')=>n+' '+(n===1?one:many);
+  if(pack?.nutrition){
+    const days=Object.values(pack.nutrition.days);
+    personal.push('Nutrition · '+count(days.length,'diary day')+' · '+count(days.filter(x=>Number.isFinite(x.sleep)).length,'sleep entry','sleep entries'));
+  }
+  if(pack?.settings){
+    const settings=pack.settings;
+    personal.push('Settings · '+count(Object.values(settings.walkSteps||{}).filter(Number.isFinite).length,'step entry','step entries')+' · '+count(Object.keys(settings.healthDays||{}).length,'health day'));
+  }
+  if(pack?.measurements)personal.push('Body measurements · '+count(pack.measurements.length,'entry','entries'));
+  const plans=[3,6].map(n=>{
+    const [w,d]=right.positions[n];
+    const schedules=right.accessories.filter(a=>a.id.startsWith(n+'-'));
+    const active=schedules.filter(a=>a.from<=w&&(!a.until||w<a.until)).length;
+    const future=schedules.filter(a=>a.from>w&&(!a.until||a.until>a.from)).length;
+    return '<p>'+n+'-day · W'+w+' D'+(d+1)+' · '+(n===right.split?'selected':'saved')+'<br>Accessories · '+active+' scheduled this week · '+future+' upcoming</p>';
+  }).join('');
+  return `<section class="copy-contents">
+    <h3>${pack?'Copy created · '+esc(pack.created):'Workout comparison'}</h3>
+    ${older?'<p class="tip">'+(copy.latest?'This device has a later workout date than the copy.':'This copy has no dated workouts.')+'</p>':''}
+    <table><thead><tr><th>Records</th><th>Device</th><th>${upload?'Cloud':'Copy'}</th></tr></thead>
+      <tbody>${rows.map(([label,a,b])=>'<tr'+(a!==b?' class="changed"':'')+'><th scope="row">'+label+'</th><td>'+a+'</td><td>'+b+'</td></tr>').join('')}</tbody></table>
+    ${differences.length?'<p class="tip">Local records missing or different in this copy<br>'+differences.join('<br>')+'</p>':''}
+    <details class="checklist"><summary>Programs in this copy</summary>${plans}
+      <p>Set entries include skips and misses from logged lifts. Weekly accessories have no end week. Workout dates include timed and custom logs. Unfinished sets have no date.</p></details>
+    ${personal.length?'<h3 class="spaced">Personal sections in this copy</h3><p>'+personal.join('<br>')+'</p>':'<p>Workouts only. No personal sections included.</p>'}
+    ${!upload&&personal.length?'<p class="hint">Full restore replaces only the personal sections listed above along with your workouts. Photos stay on this device.</p>':''}
+    ${!upload&&pack?.measurements?.length===0?'<p class="tip">This copy has an empty measurements section. Restoring it clears local measurements.</p>':''}
+  </section>`;
+}
+function historyDiff(incoming,pack=null,upload=false){
   const left=validate(state),right=validate(incoming),diff=[];
   const id=x=>detailId(x,x.week);
   const old=new Map(left.history.map(x=>[id(x),x])),freshRows=new Map(right.history.map(x=>[id(x),x]));
@@ -35,12 +116,16 @@ function historyDiff(incoming){
     const a=old.get(k),b=freshRows.get(k),x=a||b;
     if(JSON.stringify(a)===JSON.stringify(b))continue;
     if(!a)added++;else if(!b)removed++;else changed++;
-    diff.push('<p>'+x.split+'d W'+x.week+' D'+(x.day+1)+' · '+esc(x.name)+'<br>'+(a?dayOf(a)+' · '+summary(a):'New')+' → '+(b?dayOf(b)+' · '+summary(b):'Removed')+'</p>');
+    const device=a?dayOf(a)+' · '+summary(a):'',copy=b?dayOf(b)+' · '+summary(b):'';
+    const detail=upload?'Device · '+(device||'Missing')+'<br>Cloud · '+(copy||'Missing'):(device||'New')+' → '+(copy||'Removed');
+    diff.push('<p>'+x.split+'d W'+x.week+' D'+(x.day+1)+' · '+esc(x.name)+'<br>'+detail+'</p>');
   }
   const extra=[['drafts','unfinished sets'],['times','timers'],['accessories','accessories'],['routines','custom programs'],['revisions','prescriptions'],['steps','weight increments'],['choices','variations'],['goals','goals'],['links','shared targets'],['swaps','swaps'],['short','short sessions'],['seeds','starting loads'],['pairs','supersets'],['positions','week and day'],['split','active split'],['pendingMethods','set details'],['draftRest','unfinished rest data']].filter(([k])=>JSON.stringify(left[k])!==JSON.stringify(right[k])).map(x=>x[1]);
   if(JSON.stringify(left.accessoryGroups||[])!==JSON.stringify(right.accessoryGroups||[]))extra.push('accessory groups');
   if(JSON.stringify(left.timedExercises||[])!==JSON.stringify(right.timedExercises||[]))extra.push('timed exercises');
-  return '<div class="plan-item"><b>Full restore · '+added+' added · '+changed+' changed · '+removed+' removed</b><p>Other changes · '+(extra.join(', ')||'none')+'</p>'+(diff.length?'<details><summary>Review individual lifts</summary>'+diff.join('')+'</details>':'')+'</div>';
+  const heading=upload?'Lift comparison · '+added+' only in cloud · '+changed+' differ · '+removed+' only on device':
+    'Full restore · '+added+' added · '+changed+' changed · '+removed+' removed';
+  return backupContents(left,right,pack,upload)+'<div class="plan-item"><b>'+heading+'</b><p>Other changes · '+(extra.join(', ')||'none')+'</p>'+(diff.length?'<details><summary>Review individual lifts</summary>'+diff.join('')+'</details>':'')+'</div>';
 }
 function sessionGroups(history){
   const groups=new Map();
@@ -113,10 +198,13 @@ function migrationChecklist(){
 }
 function verifyWorkoutFile(){
   modal('Verify a workout backup','<p>Choose Repflow JSON to check its structure and preview changes. Verification alone leaves your log unchanged.</p><input name="json" type="file" accept=".json,application/json" required>'+submit('Verify file'),async data=>{
+    const form=dialog.querySelector('form');
     try{
-      const x=validate(JSON.parse(await data.get('json').text()));
+      const file=data.get('json');if(file.size>20000000)throw Error();
+      const x=validate(JSON.parse(await file.text()));
+      if(!form.isConnected||!dialog.open||$('#privacy-screen'))return;
       modal('Workout file verified',historyDiff(x)+selectiveButton(x)+btn('close','Close without restoring','secondary wide'));
       bindSelective(x);
-    }catch{$('#error').textContent='Invalid Repflow workout JSON.';}
+    }catch{if(form.isConnected&&dialog.open)$('#error').textContent='Invalid Repflow workout JSON or file over 20 MB.';}
   });
 }
