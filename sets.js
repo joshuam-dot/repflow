@@ -274,9 +274,7 @@ function editMove(i) {
     });
 }
 function attachMove(i){
-  const x=prefs.library[i];accessory();
-  for(const field of ['name','muscle','sets','low','high'])dialog.querySelector('[name='+field+']').value=x[field];
-  dialog.querySelector('form').dataset.move=x.key;
+  const x=prefs.library[i];if(x)accessory(null,false,null,x);
 }
 async function moveImage(k){
   try{

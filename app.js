@@ -98,9 +98,14 @@ function schedule() {
   }).join('')}</div>${prefs.dates[split()]?btn('program','Template days · see actual dates '+icon('arrow-right',14),'textbutton schedule-link'):''}</section>`;
 }
 function forecast() {
-  const items = session(day(), week()+1).map(e => {
-    const target = targetFor(e, records(state,e.id,week()+1).previous,week()+1);
-    return target ? `<div class="target"><span>${esc(e.name)}</span><strong>${targetText(e,target)}<small>${target.manual?" · check equipment":""}</small></strong></div>` : '';
+  const w=week()+1;
+  const items = session(day(),w).map(e => {
+    const {current,previous}=records(state,e.id,w);
+    const target=targetFor(e,previous,w);
+    const scheduled=e.from===w&&!current&&!draftSets(state,e,w).length;
+    if(!target&&!scheduled)return '';
+    const note=[scheduled?'New accessory':'',target?.manual?'Check equipment':''].filter(Boolean).join(' · ');
+    return `<div class="target"><span>${esc(e.name)}</span><strong>${target?targetText(e,target):'Choose starting weight'}${note?'<small>'+note+'</small>':''}</strong></div>`;
   }).join('');
   return `<section class="panel forecast ${items?'':'empty'}">
     <div class="row"><h2>${icon('trending-up',21)}Next week</h2>${btn('rules',icon('info',17),'icon','How targets work')}</div>
@@ -328,45 +333,61 @@ function options(e, i) {
     save('Exercise settings saved');
   });
 }
-function accessory(parent, abs = false, swap = null) {
+function accessory(parent, abs = false, swap = null, template = null) {
   const bases = workout({...state,revisions:[]},day(),week()).filter(e=>!e.from);
-  modal('Add accessory',`
-    <label>Attach to<select name="slot" id="slot">${bases.map(e=>`<option value="${e.slot}" ${parent?.slot===e.slot?'selected':''}>${esc(e.name)}</option>`).join('')}</select></label>
-    <label>Exercise name<input name="name" maxlength="60" required placeholder="e.g. Cable fly" value="${abs?'Weighted Ab Crunch':''}" autofocus></label>
-    <label>Muscle group<select name="muscle" id="muscle">${muscles.map((m,i)=>`<option value="${i}" ${(abs?8:(parent??bases[0]).muscle)===i?'selected':''}>${m}</option>`).join('')}</select></label>
-    <div class="fields"><label>Sets${number('sets',3,1,10)}</label><label>Min reps${number('low',abs?15:10,1,999)}</label><label>Max reps${number('high',abs?15:12,1,999)}</label></div>
+  const muscle=template?.muscle??(abs?8:(parent??bases[0]).muscle);
+  const source=swap?'-swap-'+swap.id:template?.key?'-library-'+template.key:template?'-suggest-'+muscle:'';
+  const draftKey='accessory-'+clockId()+'-'+(parent?.slot||'main')+'-'+abs+source;
+  const w=week(),workoutDay=nameOfDay(day()),plan=split()+'-day plan';
+  modal(swap?'Swap this workout':'Add accessory',`
+    <label>Attach to<select name="slot" id="slot" required>${bases.map(e=>`<option value="${e.slot}" ${parent?.slot===e.slot?'selected':''}>${esc(e.name)}</option>`).join('')}</select></label>
+    <label>Exercise name<input name="name" maxlength="60" required placeholder="e.g. Cable fly" value="${esc(template?.name??(abs?'Weighted Ab Crunch':''))}" autofocus></label>
+    <label>Muscle group<select name="muscle" id="muscle" required>${muscles.map((m,i)=>`<option value="${i}" ${muscle===i?'selected':''}>${m}</option>`).join('')}</select></label>
+    <div class="fields"><label>Sets${number('sets',Number(template?.sets??3),1,10)}</label><label>Min reps${number('low',Number(template?.low??(abs?15:10)),1,999)}</label><label>Max reps${number('high',Number(template?.high??(abs?15:12)),1,999)}</label></div>
     <label>Weight step (kg)${number('step',1,.01,50,.01)}</label>
     <label>Starting weight (kg) · optional<input type="number" name="startKg" min="0" max="2000" step="0.01" inputmode="decimal" placeholder="Or log your first result at the gym"></label>
     <p id="step-hint" class="hint"></p>
     <label class="checkbox"><input type="checkbox" name="once" ${swap?'checked disabled':''}> This workout only${swap?' · replaces '+esc(swap.name):''}</label>
-    <p class="tip">By default this repeats every ${nameOfDay(day())} workout in your ${split()}-day plan from week ${week()} until you retire it. The starting weight is a target, never a completed set.</p>
-    <p class="hint">Each accessory builds its own reps, then adds your weight step after all sets reach the maximum. Choose a step no larger than 10% of a nonzero load.</p>${submit(swap?'Swap this workout':'Add recurring accessory')}
+    <label id="accessory-start">Repeat from<select name="defer"><option value="0">Week ${w} · this week</option><option value="1">Week ${w+1} · next week</option></select></label>
+    <p id="accessory-schedule" class="tip" aria-live="polite"></p>
+    <p class="hint" id="accessory-progression">Each accessory builds reps, then adds your weight step after every set reaches the maximum. Choose a step up to 10% of a nonzero load.</p>${submit(swap?'Swap this workout':'Add recurring accessory')}
   `,data=>{
     const name=data.get('name').trim(), slot=data.get('slot'), low=+data.get('low'), high=+data.get('high');
     if(!name || low>high) return $('#error').textContent='Enter a name and a valid rep range.';
     const start=data.get('startKg');
-    if(state.accessories.some(x=>x.slot===slot&&x.name.trim().toLowerCase()===name.toLowerCase()&&(!x.until||x.until>week())))return $('#error').textContent='Already scheduled here. Use the existing accessory to keep its progression, or give this variation a distinct name.';
-    const before=structuredClone(state),once=swap||data.has('once');
+    const once=!!swap||data.has('once'),from=w+Number(!once&&data.get('defer')==='1'),until=once?w+1:Infinity;
+    if(!bases.some(e=>e.slot===slot)||from>1000000||once&&until>1000000)return $('#error').textContent='Check the attachment and start week.';
+    if(state.accessories.some(x=>x.slot===slot&&accessoryKey(x.name)===accessoryKey(name)&&Math.max(x.from,from)<Math.min(x.until??Infinity,until)))return $('#error').textContent='Already scheduled here. Use the existing accessory to keep its progression, or give this variation a distinct name.';
+    const before=structuredClone(state);
     if(swap){
       if(records(state,swap.id,week()).current||draftSets(state,swap,week()).length)return $('#error').textContent='This lift has already started.';
       const {id,sets,step,low,high}=swap;
       state.revisions=(state.revisions||[]).filter(x=>x.id!==id||x.w!==week()).concat({id,sets,step,low,high,w:week(),pause:1});
     }
-    state.accessories.push({...(once?{until:week()+1}:{}),...exercise(name,+data.get('muscle'),low,high,+data.get('step'),+data.get('sets')),id:newAccessoryId(slot),slot,from:week(),...(start!==''?{startKg:+start}:{})});
-    const k=dialog.querySelector('form').dataset.move;
+    state.accessories.push({...(once?{until}:{}),...exercise(name,+data.get('muscle'),low,high,+data.get('step'),+data.get('sets')),id:newAccessoryId(slot),slot,from,...(start!==''?{startKg:+start}:{})});
+    const k=template?.key;
     if(k)(prefs.moveKeys??={})[state.accessories.at(-1).id]=k;
     state.steps[state.accessories.at(-1).id]=+data.get('step');
-    forgetForm();storePrefs();save(once?'Saved for this workout':'Saved for every '+nameOfDay(day())+' workout',before);
+    forgetForm();storePrefs();save(once?'Saved for this workout':'Every '+workoutDay+' workout from week '+from,before);
   });
-  $('#slot').onchange=()=>$('#muscle').value=bases[$('#slot').selectedIndex].muscle;
-  rememberForm('accessory-'+clockId()+'-'+(parent?.slot||'main')+'-'+abs);
-  if(swap)$('#dialog [name=once]').checked=true;
-  $('#dialog [name=once]').onchange=ev=>$('#dialog [type=submit]').textContent=ev.target.checked?'Add once':'Add recurring accessory';
+  const form=dialog.querySelector('form'),once=form.elements.once,defer=form.elements.defer;
+  // Update dependent fields before the form records the input event.
+  if(!template&&!abs&&!swap)$('#slot').oninput=()=>$('#muscle').value=bases[$('#slot').selectedIndex].muscle;
+  rememberForm(draftKey);
   const preview=()=>{
+    if(!form.isConnected)return;
+    if(swap)once.checked=true;
+    const oneOff=once.checked,from=w+Number(!oneOff&&defer.value==='1');
+    $('#accessory-start').hidden=defer.disabled=oneOff;
+    $('#accessory-progression').hidden=oneOff;
+    $('#dialog [type=submit]').textContent=swap?'Swap this workout':oneOff?'Add once':from>w?'Repeat from week '+from:'Add recurring accessory';
+    $('#accessory-schedule').textContent=(oneOff?workoutDay+' · week '+w+' only':'Every '+workoutDay+' workout from week '+from+' until retired')+' · '+plan+'. Starting weight is a target. Log the lift when you train.';
     const start=$('[name=startKg]').value,step=+$('[name=step]').value;
-    $('#step-hint').textContent=start&&step?(+start>0&&step>+start*.1+.00001?'This step exceeds 10%. Your target will hold until you choose a smaller step.':'After all sets reach '+$('[name=high]').value+' reps · '+weightText(round(+start+step))+' if available.'):'';
+    $('#step-hint').textContent=!oneOff&&start&&step?(+start>0&&step>+start*.1+.00001?'This step exceeds 10%. Your target will hold until you choose a smaller step.':'After all sets reach '+$('[name=high]').value+' reps · '+weightText(round(+start+step))+' if available.'):'';
   };
-  dialog.querySelector('form').addEventListener('input',preview);preview();
+  form.addEventListener('input',preview);
+  form.addEventListener('reset',()=>queueMicrotask(preview));
+  preview();
 }
 function rules() {
   modal('How targets work',`

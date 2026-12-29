@@ -110,9 +110,8 @@ function accessoryLab(){
       return '<div class="plan-item"><b>'+esc(e.name)+'</b><p>'+(change==null?'Build a baseline':change+'% change')+' · '+(reason?esc(reason)+' · ':'')+(falling||flat?'Try '+(e.name===suggestions[e.muscle]?'another '+muscles[e.muscle]+' variation':suggestions[e.muscle]):gap&&change>0&&e.sets<10?'Consider one more set toward your target.':t?'Next · '+targetText(e,t):'Log your first set.')+'</p>'+btn('cycle:'+j,'Progression & cycle','secondary wide')+btn('sets-plan:'+j,'Review sets or pause','secondary wide')+'</div>';
     }).join('')||'<p>Add your first accessory to start comparing results.</p>'}${btn('growth','Personal muscle targets','secondary wide')}`);
   candidates.forEach((x,i)=>$('[data-action="suggest:'+i+'"]').onclick=()=>{
-    accessory(session().find(e=>!e.from&&e.muscle===x.i)||session().find(e=>!e.from));
-    if($('#dialog .resume-note'))return;
-    for(const [k,v] of Object.entries({name:suggestions[x.i],muscle:x.i,sets:x.sets}))$('#dialog [name='+k+']').value=v;
+    const parent=session().find(e=>!e.from&&e.muscle===x.i)||session().find(e=>!e.from);
+    accessory(parent,false,null,{name:suggestions[x.i],muscle:x.i,sets:x.sets});
   });
   list.forEach(({e},i)=>{
     $('[data-action="cycle:'+i+'"]').onclick=()=>progressionPanel(e);
