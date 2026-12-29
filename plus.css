@@ -163,6 +163,16 @@ dialog .timed-row{background:var(--bg)}
 .copy-feedback{flex:1 0 100%;color:var(--muted);font-size:12px;justify-content:space-between;scroll-margin-block:95px}
 .copy-feedback span{flex:1}
 #copy-lift{margin-bottom:10px}
+#actual-sets{border:1px solid var(--border);border-radius:12px;padding:12px;margin:12px 0}
+#actual-sets p{font-size:13px;margin:5px 0 10px}
+.actual-picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(60px,1fr));gap:6px}
+.actual-picks button{flex-direction:column;gap:3px;min-height:55px;min-width:0;padding:6px 3px}
+.actual-picks span{font-size:12px;font-weight:500;color:var(--muted)}
+.actual-picks .changed{border-color:var(--orange)}
+.actual-picks .changed span{color:var(--orange);font-weight:650}
+#actual-sets .textbutton{min-height:44px}
+.setlist input[data-goal]{scroll-margin-block:95px}
+.setlist input[data-goal]:placeholder-shown{border-color:var(--orange)}
 .lift .set-grid{container-type:inline-size}
 .set-comparison{table-layout:fixed;line-height:1.45}
 .set-comparison caption{color:var(--muted);text-align:left;padding:6px 3px 10px;font-size:13px}

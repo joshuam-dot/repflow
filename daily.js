@@ -181,6 +181,7 @@ function dailyAction(action,arg,extra) {
   }
   if(action==='fewer') {
     const input=arg==='live'?$('#live-reps'):$('[name="rep'+arg+'"]');
-    input.value=Math.max(0,+input.value-Number(extra));input.dispatchEvent(new Event('input',{bubbles:true}));
+    const base=input.value===''&&input.dataset.goal?+input.dataset.goal:+input.value;
+    input.value=Math.max(0,base-Number(extra));input.dispatchEvent(new Event('input',{bubbles:true}));
   }
 }

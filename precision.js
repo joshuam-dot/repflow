@@ -151,16 +151,64 @@ function liftGrid(e,i,last,t,current,draft){
     ${btn('precise:'+i,'Load options','secondary')}${e.from&&available?btn('exchange:'+i,'Swap today','secondary'):''}${btn('lift-log:'+i,'Lift history','secondary')+btn('station:'+i,'Setup photo','secondary')}</div></details>`;
 }
 function quickActual(i,miss){
-  const e=session()[i],t=targetFor(e,records(state,e.id,week()).previous);
-  logDialog(e);if($('#dialog .resume-note'))return;
-  $('#vary').checked=true;$('#vary').onchange();
-  for(let j=0;j<e.sets;j++){
-    const p=t.parts?.[j]||t;
-    $('#dialog [name=kg'+j+']').value=entryLoad(e,p.kg);
-    $('#dialog [name=rep'+j+']').value=p.reps;
+  const e=session()[i];
+  if(e&&!draftSets(state,e,week()).length&&!records(state,e.id,week()).current)logDialog(e,miss?'miss':'beat');
+}
+function actualSetPlan(e,t){
+  if(!t||t.manual)return null;
+  const plan=t.parts||Array(e.sets).fill(t);
+  if(plan.length!==e.sets||plan.some(p=>!p||p.manual||p.side||!Number.isFinite(p.kg)||p.kg<0||p.kg>2000||!Number.isInteger(p.reps)||p.reps<1||p.reps>999))return null;
+  return plan;
+}
+function bindActualSets(e,plan,toggle,shortcut){
+  const form=dialog.querySelector('form'),fields=form.elements,vary=$('#vary');
+  const different=plan.some(p=>p.kg!==plan[0].kg);
+  const loads=plan.map(p=>entryLoad(e,p.kg));
+  const buttons=plan.map((p,i)=>btn('actual-set:'+i,'<b>Set '+(i+1)+'</b><span></span>','toolbtn','Enter actual reps for set '+(i+1)));
+  const anchor=$('#copy-lift')||$('#same');
+  anchor.insertAdjacentHTML('beforebegin',`<div id="actual-sets">
+    <b>Missed reps?</b><p>Tap a set to enter your reps. Blank weights will use the targets.</p>
+    <div class="actual-picks">${buttons.join('')}</div>
+    ${btn('fill-targets','Fill blank weights','textbutton')}
+  </div>`);
+  const box=$('#actual-sets'),picks=[...box.querySelectorAll('.actual-picks button')];
+  const fill=box.querySelector('[data-action=fill-targets]');
+  const missing=input=>input.value===''&&!input.validity.badInput;
+  function preview(){
+    const needsWeights=vary.checked?plan.some((_,i)=>missing(fields['kg'+i])):missing(fields.kg);
+    fill.hidden=!needsWeights;
+    plan.forEach((p,i)=>{
+      const input=fields['rep'+i],button=picks[i];
+      const delta=input.value===''?null:+input.value-p.reps;
+      button.querySelector('span').textContent=delta==null?'Enter reps':delta===0?p.reps+' reps':+input.value+' / '+p.reps;
+      button.classList.toggle('changed',delta!==0);
+      button.setAttribute('aria-label','Set '+(i+1)+' · '+(input.value||'No')+' reps entered · target '+p.reps+' · edit reps');
+    });
   }
-  const input=$('#dialog [name=rep'+(e.sets-1)+']');
-  input.value=miss?'':Math.min(999,+input.value+1);input.focus();input.select();
+  function choose(index,beat=false){
+    const rep=index==null?null:fields['rep'+index];
+    copyInputs(box,'#same input,#vary,.setlist input',()=>{
+      // Only populate missing loads. Keep any weights the lifter has entered.
+      if(!vary.checked&&missing(fields.kg)&&different){vary.checked=true;toggle(false);}
+      if(vary.checked){
+        loads.forEach((value,i)=>{const field=fields['kg'+i];if(missing(field))field.value=value;});
+      }else if(missing(fields.kg))fields.kg.value=loads[0];
+      if(rep&&+rep.value===plan[index].reps)rep.value=beat?Math.min(999,plan[index].reps+1):'';
+    },()=>toggle(false),rep?'Set '+(index+1)+' · check actual reps':'Target weights filled');
+    if(rep){rep.focus();rep.select();}
+  }
+  picks.forEach((button,i)=>{
+    const rep=fields['rep'+i];
+    rep.dataset.goal=plan[i].reps;
+    rep.placeholder=plan[i].reps;
+    button.onclick=()=>choose(i);
+  });
+  fill.onclick=()=>choose(null);
+  form.addEventListener('input',preview);
+  form.addEventListener('change',preview);
+  form.addEventListener('reset',()=>queueMicrotask(preview));
+  preview();
+  if(shortcut&&!form.querySelector('.resume-note'))choose(e.sets-1,shortcut==='beat');
 }
 // The whole-lift form handles ordinary work sets only. Keep any extra
 // sets out of the new prescription and never coerce special sets to ordinary.
@@ -169,14 +217,15 @@ function quickRepeat(r,count){
     r.methods?.[i]||!r.reps[i]:r.methods?.[i]?.kind!=='extra'))return null;
   return {...r,methods:null,weights:r.weights.slice(0,count),reps:r.reps.slice(0,count)};
 }
-function copyInputs(host,selector,apply,refresh){
+function copyInputs(host,selector,apply,refresh,message='Copied · review before saving'){
   const form=dialog.querySelector('form'),hadDraft=!!localList(entryKey,{})[form.dataset.unsent];
   const inputs=[...dialog.querySelectorAll(selector)],field=inputs[0];
   const before=inputs.map(el=>el.type==='checkbox'?el.checked:el.value);
   const changed=()=>field.dispatchEvent(new Event('input',{bubbles:true}));
   apply();changed();
   const note=document.createElement('div');note.className='copy-feedback';
-  note.innerHTML='<span role="status">Copied · review before saving</span><button class="textbutton" type="button">Undo copy</button>';
+  note.innerHTML='<span role="status"></span><button class="textbutton" type="button">Undo copy</button>';
+  note.querySelector('span').textContent=message;
   host.querySelector('.copy-feedback')?.remove();host.append(note);
   const clear=()=>{note.remove();form.removeEventListener('input',clear);form.removeEventListener('reset',clear);};
   form.addEventListener('input',clear);
@@ -199,7 +248,7 @@ function bindQuickRepeat(e,source,toggle){
       $('#dialog [name=kg'+i+']').value=entryLoad(e,kg);
       $('#dialog [name=rep'+i+']').value=source.reps[i];
     });
-  },toggle);
+  },()=>toggle(false));
 }
 function fillSides(m){
   const select=$('#dialog [name=method]');select.value=m?.kind||'';select.onchange();

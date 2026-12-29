@@ -43,7 +43,7 @@ function rememberForm(id) {
     for(const el of fields)if(Object.hasOwn(saved.data,el.name)) {
       if(el.type==='checkbox')el.checked=!!saved.data[el.name];else el.value=saved.data[el.name];
     }
-    if(saved.vary!=null&&$('#vary')){$('#vary').checked=saved.vary;$('#vary').onchange?.();}
+    if(saved.vary!=null&&$('#vary')){$('#vary').checked=saved.vary;$('#vary').onchange?.(false);}
     if($('[name=method]')){$('[name=method]').onchange();if(saved.data.method)$('.set-extra').open=true;}
     const note=document.createElement('div');note.className='line resume-note';
     note.innerHTML='<span>Unsubmitted entry restored</span>'+btn('discard-entry','Clear','textbutton');

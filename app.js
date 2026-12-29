@@ -229,10 +229,11 @@ const submit = text => `<button type="submit" class="primary wide">${text}</butt
 function number(name, value, min=0, max=100, step=1, extra='') {
   return `<input type="number" name="${name}" inputmode="${step===1?'numeric':'decimal'}" min="${min}" max="${max}" step="${step}" value="${value}" required ${extra}>`;
 }
-function logDialog(e) {
+function logDialog(e,shortcut='') {
   const {previous:latest,current} = records(state,e.id,week());
   const previous=profileResult(e,latest,week());
   const target = targetFor(e,previous);
+  const plan=!current&&!draftSets(state,e,week()).length?actualSetPlan(e,target):null;
   const mixed = current ? new Set(current.weights).size>1 : !!target?.parts;
   const count = target?.reps ?? e.low;
   const source=!current&&previous&&!!previous.loadMode===assistanceEntry(e)?previous:null;
@@ -247,7 +248,7 @@ function logDialog(e) {
     <label class="checkbox"><input type="checkbox" id="vary" ${mixed?'checked':''}> Different weights per set</label>
     <div class="setlist">${Array.from({length:e.sets},(_,i)=>`<div class="setrow">
       <span>Set ${i+1}</span>
-      <label class="vary">${unit()} ${number('kg'+i,entryLoad(e,current?.weights[i]??target?.parts?.[i]?.kg??''),0,entryLoad(e,2000),.01,'aria-label="Weight for set '+(i+1)+'"')}</label>
+      <label class="vary">${unit()} ${number('kg'+i,entryLoad(e,current?.weights[i]??(mixed&&plan?plan[i].kg:'')),0,entryLoad(e,2000),.01,'aria-label="Weight for set '+(i+1)+'"')}</label>
       <div class="repcontrol"><span>Reps</span>
         ${btn('less:'+i,icon('minus',16),'icon','Subtract one rep from set '+(i+1))}
         ${number('rep'+i,current?.reps[i]??target?.parts?.[i]?.reps??count,0,999,1,'aria-label="Reps for set '+(i+1)+'"')}
@@ -279,7 +280,7 @@ function logDialog(e) {
     const next=targetFor(e,records(state,e.id,week()).current,week()+1);
     save(recordMessage(e,current)||'Week '+(week()+1)+' target · '+targetText(e,next),before);
   });
-  function toggle() {
+  function toggle(fill=true) {
     const varying = $('#vary').checked;
     $('#same').hidden = varying;
     const input = $('#same input');
@@ -287,14 +288,17 @@ function logDialog(e) {
     document.querySelectorAll('.vary').forEach(l=>{
       l.hidden=!varying;
       l.firstElementChild.disabled=!varying;
-      if (varying && !l.firstElementChild.value) l.firstElementChild.value=input.value;
+      if (fill&&varying && !l.firstElementChild.value) l.firstElementChild.value=input.value;
     });
   }
   toggle();
+  // Populate newly visible fields before the bubbling input event saves them.
+  $('#vary').oninput=()=>toggle();
   $('#vary').onchange=toggle;
   rememberScreen('log',e);rememberForm('log-'+(pairFactor(e)===2?'pair-':'')+(prefs.pounds?'lb-':'')+detailId(e)+'-'+(current?'edit':'new'));
   if(reusable)bindQuickRepeat(e,reusable,toggle);
-  if (mixed) $('input[name="kg0"]').focus();
+  if(plan)bindActualSets(e,plan,toggle,shortcut);
+  if (mixed&&!shortcut) $('input[name="kg0"]').focus();
   if (current) $('dialog [data-action="delete"]').onclick=()=>modal('Remove this log?',`<p>${esc(e.name)} · Week ${week()}. Future targets will be recalculated.</p>${submit('Remove log')}`,()=>{
     const before=structuredClone(state);
     recycleLift(current);
@@ -652,7 +656,7 @@ document.addEventListener('click',event=>{
       row?.querySelector('.log')?.focus({preventScroll:true});
       return;
     }
-    case 'less':case 'moreRep':{const input=$('input[name="rep'+i+'"]');if(action==='less')input.stepDown();else input.stepUp();input.dispatchEvent(new Event('input',{bubbles:true}));return;}
+    case 'less':case 'moreRep':{const input=$('input[name="rep'+i+'"]');if(input.value===''&&input.dataset.goal)input.value=input.dataset.goal;if(action==='less')input.stepDown();else input.stepUp();input.dispatchEvent(new Event('input',{bubbles:true}));return;}
 
     case 'workout': case 'program': case 'progress': return changePage(action);
     case 'close': return dialog.close();
