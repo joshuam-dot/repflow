@@ -7,7 +7,40 @@ const toolRows=[
   ['layout-plus','layers','Display & shortcuts'],['vault','circle-check','Security & backups']
 ];
 const extraPins=[...toolRows,['recovery-calendar','calendar-days','Recovery calendar'],['health-import','activity','Samsung Health'],['timer','timer','Timer'],['gallery','activity','Photos'],['weekly-coach','history','Review'],['plates','weight','Plates'],['meal-week','book-open','Meal planner']];
+const navRows=[['workout','dumbbell','Workout'],['program','calendar-days','Program'],['progress','chart-no-axes-combined','Progress'],['insights','activity','Insights'],['nutrition','book-open','Nutrition'],['hub','layers','More']];
+const screenLayouts={
+  simple:['Simple','See the next set and your lifts first. Pinned tools and widgets stay saved.'],
+  standard:['Standard','Keep your shortcuts, widgets, check-in and workout tools together.'],
+  advanced:['Advanced','All six pages plus quick access to training reviews, accessories and recovery.'],
+  custom:['Custom','Use your saved navigation, home panels and shortcuts.']
+};
+const screenLayout=()=>typeof prefs.screenLayout==='string'&&Object.hasOwn(screenLayouts,prefs.screenLayout)?prefs.screenLayout:'custom';
+const layoutButton=()=>btn('screen-layout',icon('layers',17)+'Layout · '+screenLayouts[screenLayout()][0],'secondary wide');
+function layoutMenu(){
+  const active=screenLayout();
+  modal('Choose layout',`<p>Preview the tabs below. You can switch back to Custom at any time. Your workouts and saved display choices stay intact.</p>
+    <div class="layout-choices">${Object.entries(screenLayouts).map(([id,[name,description]])=>
+      `<label><input type="radio" name="layout" value="${id}" ${id===active?'checked':''}>
+        <span><b>${name}</b>${id===active?' · current':''}<small>${description}</small>
+        <span class="layout-tabs">${navOrder(navRows,id).map(([k,i,t])=>'<span>'+icon(i,13)+t+'</span>').join('')}</span></span></label>`).join('')}</div>
+    <p class="hint">More keeps the remaining pages available. Change this under More → Layout.</p>
+    ${submit('Apply layout')}`,data=>{
+    const mode=data.get('layout');
+    if(!Object.hasOwn(screenLayouts,mode))return;
+    const old=prefs.screenLayout;
+    if(mode==='custom')delete prefs.screenLayout;
+    else prefs.screenLayout=mode;
+    if(!storePrefs()){
+      if(old==null)delete prefs.screenLayout;
+      else prefs.screenLayout=old;
+      return $('#error').textContent='Layout could not be saved. Check device storage.';
+    }
+    changePage('workout');
+    toast(screenLayouts[mode][0]+' layout applied');
+  });
+}
 function runTool(name){
+  if(name==='screen-layout'){layoutMenu();return true;}
   if(name==='recovery-calendar'){recoveryCalendar();return true;}
   const tools={'calendar-plus':()=>jointCalendar(),'takeaway-plus':restaurantEntry,'gym-desk':gymDesk,'training-review':trainingReview,'accessory-lab':accessoryLab,'sleep-report':sleepReport,'meal-auto':mealAuto,scorecard:monthReport,widgets:widgetEditor,'privacy-desk':privacyDesk,'device-protect':shieldPrompt,'bio-enrol':enrolUnlock,'dry-run':recoveryDrill,'layout-plus':layoutPlus,'ask-repflow':coachDesk,'muscle-plan':musclePlan,'find-all':globalSearch,market:marketDesk,'body-plus':bodyPlus,'awards-plus':awardsPlus,vault:securityCentre,monthly:completeArchive,personal:()=>window.repflowCloud?.personal(),'photo-story':photoStory};
   if(!Object.hasOwn(tools,name))return false;
@@ -15,12 +48,17 @@ function runTool(name){
 }
 function shortcuts(){
   const note=copyReminder();
-  return '<div class="pin-strip">'+extraPins.filter(([a])=>(prefs.pins||['find-all','ask-repflow']).includes(a)).map(([a,i,t])=>btn(a,icon(i,15)+(a==='find-all'?'Search':t),'toolbtn')).join('')+'</div>'+
+  const mode=screenLayout(),pins=new Set(prefs.pins||['find-all','ask-repflow']);
+  if(mode==='advanced')for(const id of ['training-review','accessory-lab','sleep-report'])pins.add(id);
+  return (mode==='simple'?'':'<div class="pin-strip">'+extraPins.filter(([a])=>pins.has(a)).map(([a,i,t])=>btn(a,icon(i,15)+(a==='find-all'?'Search':t),'toolbtn')).join('')+'</div>')+
     (prefs.healthImported&&prefs.healthImported<shiftDate(dateKey(),-6)?btn('health-import','Health update due · last import '+esc(prefs.healthImported),'textbutton wide'):'')+
     (note?btn('vault',note,'textbutton wide'):'');
 }
-function navOrder(rows){
-  if(prefs.shortNav)rows=rows.filter(([a])=>['workout','nutrition','hub'].includes(a));
+function navOrder(rows,mode=screenLayout(),all=false){
+  if(mode==='simple')return rows.filter(([a])=>['workout','progress','hub'].includes(a));
+  if(mode==='standard')return rows.filter(([a])=>['workout','progress','nutrition','hub'].includes(a));
+  if(mode==='advanced')return rows.slice();
+  if(!all&&prefs.shortNav)rows=rows.filter(([a])=>['workout','nutrition','hub'].includes(a));
   return rows.slice().sort((a,b)=>(prefs.nav?.indexOf(a[0])??0)-(prefs.nav?.indexOf(b[0])??0));
 }
 function setAppearance(){
@@ -34,14 +72,14 @@ function setAppearance(){
 }
 matchMedia('(prefers-color-scheme: light)').addEventListener('change',()=>setAppearance());
 function layoutPlus(){
-  const nav=[...$('#nav').children].map(b=>[b.dataset.action,b.textContent]);
+  const nav=navOrder(navRows,'custom',true).map(([a,i,t])=>[a,t]);
   modal('Display & shortcuts',`<label>Colour mode<select name="scheme">${['dark','light','system'].map(k=>'<option '+(prefs.scheme===k?'selected':'')+'>'+k+'</option>').join('')}</select></label>
     <label>In-app icon<select name="mark">${['Repflow','Dumbbell','Trophy','Lightning'].map((t,i)=>'<option value="'+i+'" '+(+prefs.mark===i?'selected':'')+'>'+t+'</option>').join('')}</select></label>
     <p>The installed launcher icon stays the same. Save an icon for launchers that support custom artwork.</p>
     ${btn('save-mark','Download icon PNG','secondary wide')}
     <label class="checkbox"><input name="resume" type="checkbox" ${prefs.autoResume?'checked':''}>Reopen my last lift or tracking screen</label>
     <label class="checkbox"><input name="full" type="checkbox" ${prefs.full?'checked':''}>Full-screen tracking</label>
-    <h3 class="spaced">Bottom navigation</h3><div id="nav-sort">${nav.map(([a,t])=>'<div class="line" data-nav="'+a+'"><b>'+esc(t)+'</b>'+btn('up-nav','Move up','toolbtn')+'</div>').join('')}</div>
+    <h3 class="spaced">Custom navigation</h3>${screenLayout()!=='custom'?'<p>Switch to Custom under More → Layout to see your saved tab order.</p>':''}<div id="nav-sort">${nav.map(([a,t])=>'<div class="line" data-nav="'+a+'"><b>'+esc(t)+'</b>'+btn('up-nav','Move up','toolbtn')+'</div>').join('')}</div>
     <p>Double-tap a lift name for history. Swipe right across a lift while Undo is visible, or across saved sets while tracking, to undo the latest entry.</p><h3 class="spaced">Pin to Workout</h3>${extraPins.map(([a,i,t])=>'<label class="checkbox"><input type="checkbox" name="pinTool" value="'+a+'" '+((prefs.pins||['find-all','ask-repflow']).includes(a)?'checked':'')+'>'+t+'</label>').join('')}
     ${submit('Save display')}`,f=>{
     Object.assign(prefs,{scheme:f.get('scheme'),mark:+f.get('mark'),nav:[...dialog.querySelectorAll('[data-nav]')].map(x=>x.dataset.nav),pins:f.getAll('pinTool'),full:f.has('full'),autoResume:f.has('resume')});
@@ -63,7 +101,7 @@ function layoutPlus(){
 function globalSearch(){
   const results=[];
   const add=(category,label,fn)=>results.push({label:category+' · '+label,fn});
-  for(const [a,,t] of [...extraPins,['settings','','Settings'],['privacy','','Privacy PIN'],['coaching','','Coaching & equipment'],['schedule-setup','','Schedule & reminders'],['training-prefs','','Gym controls and units'],['transfer','','Backup & migration'],['profile','','Appearance and profile'],['home-layout','','Home layout']]){
+  for(const [a,,t] of [...extraPins,['screen-layout','','Choose layout'],['settings','','Settings'],['privacy','','Privacy PIN'],['coaching','','Coaching & equipment'],['schedule-setup','','Schedule & reminders'],['training-prefs','','Gym controls and units'],['transfer','','Backup & migration'],['profile','','Appearance and profile'],['home-layout','','Home layout']]){
     add('Tools',t,()=>{if(!runTool(a)){const b=document.createElement('button');b.type='button';b.dataset.action=a;dialog.append(b);b.click();b.remove();}});
   }
   for(let d=0;d<split();d++)session(d).forEach(e=>add('Exercise',e.name+' · '+nameOfDay(d),()=>modal(e.name,'<p>'+nameOfDay(d)+' · '+countText(e)+'</p>'+setupRecords(e)+(d===day()?btn('more:'+session().findIndex(x=>x.id===e.id),'Open exercise','primary wide'):btn('program','View program','secondary wide')))));

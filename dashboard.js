@@ -8,7 +8,7 @@ function barSeries(values){
 function widgetStrip(){
   const widgets=prefs.rfWidgets||[],date=dateKey();
   let body='';
-  if(widgets.length){
+  if(screenLayout()!=='simple'&&widgets.length){
     const stats=activityStats(),d=foodDay(date);
     const values=[d.sleep!=null?d.sleep+' h':'Check in',prefs.walkSteps?.[date]??'—',mealTotal(d.items,'protein')+' g',stats.count+' sessions',stats.streak+' wk',deficitList().length+' groups'];
     body='<div class="feature-grid">'+rfWidgets.map(([a,t],i)=>widgets.includes(i)?btn(a,'<span>'+t+'<b>'+esc(values[i])+'</b></span>','toolbtn rf-widget'):'').join('')+'</div>';
@@ -21,7 +21,7 @@ function widgetStrip(){
 function widgetEditor(){
   modal('Home widgets',`<p>Choose what you want under the workout banner.</p>
     ${rfWidgets.map(([a,t],i)=>'<label class="checkbox"><input type="checkbox" name="widget" value="'+i+'" '+(prefs.rfWidgets?.includes(i)?'checked':'')+'>'+t+'</label>').join('')}
-    <label class="checkbox"><input type="checkbox" name="small" ${prefs.shortNav?'checked':''}>Simple navigation · Workout, Nutrition, More</label>
+    <label class="checkbox"><input type="checkbox" name="small" ${prefs.shortNav?'checked':''}>Short navigation in Custom · Workout, Nutrition, More</label>
     <label class="checkbox"><input type="checkbox" name="covers" ${prefs.covers?'checked':''}>Use local setup photos on exercise cards</label>
     <label class="checkbox"><input type="checkbox" name="collapse" ${prefs.collapseTools?'checked':''}>Collapsible More sections</label>
     <label>Theme<select name="skin">${['Original','Deep blue','Forest','Plum'].map((x,i)=>'<option value="'+i+'" '+(i===prefs.skin?'selected':'')+'>'+x+'</option>').join('')}</select></label>
@@ -31,7 +31,8 @@ function widgetEditor(){
 }
 function refreshDashboard(){
   document.documentElement.dataset.skin=Number(prefs.skin)||0;
-  document.documentElement.classList.toggle('rf-small',!!prefs.shortNav);
+  document.documentElement.classList.toggle('rf-small',navOrder(navRows).length===3);
+  document.documentElement.dataset.layout=screenLayout();
   if(page!=='workout'||!prefs.covers)return;
   const list=session();
   document.querySelectorAll('.lift[data-index]').forEach(async card=>{

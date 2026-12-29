@@ -140,6 +140,8 @@ function dashboard() {
   const type = day()%3, label = titles[type];
   const sets = exercises.reduce((s,e) => s+e.sets,0);
   const started=done||exercises.some(e=>draftSets(state,e,week()).length);
+  const next=done===total||state.short?.[clockId()]?-1:nextExercise();
+  const showSet=next>=0&&screenLayout()!=='custom';
   return `<div class="layout">
     ${schedule()}
     <div class="work">${safetyReminder()}${reminderStrip()}${dueItems()}
@@ -148,18 +150,19 @@ function dashboard() {
         <h1>${label === 'Legs' ? 'Leg' : label} Day</h1>
         <div class="groups">${groups[type].join('<b>•</b>')}</div>
         <div class="stats">${icon('dumbbell',18)}${total} exercises <i></i> ${icon('layers',17)}${sets} sets</div>
-        ${done===total || state.short?.[clockId()] || nextExercise()<0 ? btn('recap',icon('circle-check',17)+'Summary','start') : btn('train',icon('play',16)+(started?'Resume':'Start workout'),'start')}
+        ${next<0?btn('recap',icon('circle-check',17)+'Summary','start'):showSet?'':btn('train',icon('play',16)+(started?'Resume':'Start workout'),'start')}
       </section>
+      ${showSet?nextSetButton(exercises[next],started):''}
       ${homeModules()}
       <div id="finish-live">${finishBanner()}</div>${budgetStrip()}
       <div class="row heading"><h2>Exercises${btn('order',icon('repeat-2',16)+'Order','order-btn','Reorder exercises')}</h2><div class="progress"><span><strong>${done}</strong> / ${total} complete</span><progress max="${total}" value="${done}"></progress></div></div>
-      ${done && done<total && nextExercise()>=0 && !state.short?.[clockId()] ? btn('unfinished','Next up · '+esc(exercises[nextExercise()].name),'nextup') : ''}
+      ${!showSet && done && next>=0 ? btn('unfinished','Next up · '+esc(exercises[next].name),'nextup') : ''}
       <div class="lifts">${queueIndices(exercises).map(i=>card(exercises[i],i)).join('')}</div>
       ${split()===3 && day()===2 && !exercises.some(e=>e.name==='Weighted Ab Crunch') ? btn('abs',icon('plus')+'Optional weighted ab crunch','optional') : ''}
       ${btn('add',icon('plus')+'Add accessory','add')}${btn('library',icon('book-open')+'Exercise library','secondary wide')}
       ${done===total || state.short?.[clockId()] ? btn('advance', 'Next workout '+icon('arrow-right'),'primary wide') : ''}
     </div>
-    ${prefs.cards?.forecast===false?"":forecast()}
+    ${screenLayout()==='simple'||prefs.cards?.forecast===false?"":forecast()}
   </div>`;
 }
 function program() {
@@ -191,7 +194,8 @@ function progressPage() {
 function render() {
   applyLook();
   setAppearance();
-  $('#nav').innerHTML = navOrder([['workout','dumbbell','Workout'],['program','calendar-days','Program'],['progress','chart-no-axes-combined','Progress'],['insights','activity','Insights'],['nutrition','book-open','Nutrition'],['hub','layers','More']]).map(([id,i,n])=>btn(id,icon(i,18)+n,id===page?'active':'')).join('');
+  const tabs=navOrder(navRows),active=tabs.some(([id])=>id===page)?page:'hub';
+  $('#nav').innerHTML=tabs.map(([id,i,n])=>btn(id,icon(i,18)+n,id===active?'active':'')).join('');
   main.innerHTML = (storageOK?'':'<p class="warning">Browser storage unavailable. Changes are temporary. Export your log in Settings before closing.</p>') +
     (page==='workout'?dashboard():page==='program'?program():page==='insights'?insightsPage():page==='nutrition'?nutritionPage():progressPage());
   if(page==='nutrition') weighSummary();
@@ -382,6 +386,7 @@ function rules() {
 function settings() {
   modal('Settings',`${window.repflowSettings?.() ?? '<p>Kilograms (kg)</p><h3>Training split</h3>'}${switches()}
     <p>Each split saves its own week, targets and accessory lifts. Adjust the weight step in each exercise’s menu.</p>
+    ${layoutButton()}
     ${btn('vault','Security & backup coverage','secondary wide')}${btn('layout-plus','Display & shortcuts','secondary wide')}
     ${btn('profile',icon('target')+'Profile & appearance','secondary wide')}
     ${btn('transfer',icon('download')+'Backup & phone transfer','secondary wide')}

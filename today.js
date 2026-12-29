@@ -1,6 +1,23 @@
 'use strict';
 const homeParts={check:'Daily check-in',rings:'Progress rings',tools:'Workout tools',list:'Exercise checklist',glance:'Morning briefing'};
+function nextSetButton(e,started){
+  const saved=draftSets(state,e,week()),n=saved.length;
+  const plan=targetFor(e,records(state,e.id,week()).previous);
+  const adjusted=prefs.liveAdjust&&n>0&&prefs.strongSets?.[detailId(e)]?.[n];
+  const target=adjusted||plan?.parts?.[n]||plan;
+  const method=state.pendingMethods?.[detailId(e)]?.[n-1];
+  const value=target?(target.manual?'Review load before starting':'Target · '+liveSetText(e,target.kg,target.reps,target.assisted,target.side)):
+    n?'Last set · '+liveSetText(e,saved[n-1][0],saved[n-1][1],loadRule(e,week()).mode==='assisted',method):
+    'Choose first load · '+range(e)+' reps';
+  return btn('train','<span><small>'+(started?'Resume':'Start workout')+' · Set '+(n+1)+' of '+e.sets+'</small><b>'+esc(e.name)+'</b><span>'+esc(value)+'</span></span>'+icon('play',21),'next-set');
+}
 function homeModules(){
+  const mode=screenLayout();
+  const visible=k=>{
+    if(!Object.hasOwn(homeParts,k)||(prefs.hiddenHome||['glance']).includes(k))return false;
+    if(mode==='simple'||mode==='custom'&&prefs.simpleView)return k==='tools';
+    return mode!=='standard'||!['glance','list'].includes(k);
+  };
   const order=Array.isArray(prefs.homeOrder)?prefs.homeOrder:Object.keys(homeParts);
   const sections={
     check:()=>prefs.cards?.brief===false?'':dailyPanel(),
@@ -11,14 +28,14 @@ function homeModules(){
   const date=prefs.logDates?.[clockId()];
   return `${shortcuts()}${widgetStrip()}<div class="today-strip">${btn('today-panel',icon('calendar-days',16)+'Today','textbutton')}${btn('workout-menu',icon('layers',16)+(date?esc(date):'Workout setup'),'textbutton')}</div>
     ${gapDays()>=14?btn('return-plan',gapDays()+' days away · review return plan','secondary wide'):''}
-    ${order.filter(k=>Object.hasOwn(sections,k)&&!(prefs.hiddenHome||['glance']).includes(k)&&(!prefs.simpleView||k==='tools')).map(k=>sections[k]()).join('')}
+    ${order.filter(visible).map(k=>sections[k]()).join('')}
     <button type="button" class="backup-chip" data-action="check-data">${icon('circle-check',13)}<span data-health>${esc(window.repflowCloud?.health?.()||'On this device only')}</span></button>`;
 }
 function homeLayout(){
   const order=[...new Set([...(prefs.homeOrder||[]),...Object.keys(homeParts)])].filter(k=>Object.hasOwn(homeParts,k));
   const hidden=new Set(prefs.hiddenHome||['glance']);
   modal('Home layout',`<p>Reorder cards under the workout banner. The full set of tools remains available under More.</p>
-    <div id="home-parts"></div><label class="checkbox"><input name="simple" type="checkbox" ${prefs.simpleView?'checked':''}>Simple view · keep workout tools and lifts</label>
+    <div id="home-parts"></div><label class="checkbox"><input name="simple" type="checkbox" ${prefs.simpleView?'checked':''}>In Custom, show only workout tools and lifts</label>
     ${submit('Save layout')}${btn('profile','Colours & appearance','secondary wide')}`,data=>{
       prefs.homeOrder=order;prefs.hiddenHome=[...hidden];prefs.simpleView=data.has('simple');storePrefs();dialog.close();render();
     });
