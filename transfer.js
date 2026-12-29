@@ -34,12 +34,53 @@ function detectDuplicates(){
   ${list.map(([a,b],i)=>`<div class="plan-item"><b>${esc(a.name)} · ${dayOf(a)}</b><p>${summary(a)}</p><div class="line">${[a,b].map((r,j)=>btn('duplicate:'+i+':'+j,'Review W'+r.week+' D'+(r.day+1),'toolbtn')).join('')}</div></div>`).join('')||'<p>No possible duplicates found.</p>'}`);
   list.forEach((pair,i)=>pair.forEach((r,j)=>$('[data-action="duplicate:'+i+':'+j+'"]').onclick=()=>editHistory(state.history.indexOf(r))));
 }
+const logEntryKey=(e,editing)=>'log-'+(pairFactor(e)===2?'pair-':'')+(prefs.pounds?'lb-':'')+detailId(e)+'-'+(editing?'edit':'new');
+function restorableEntry(entries,id){
+  const x=entries?.[id];
+  return x?.data&&typeof x.data==='object'&&Date.now()-x.time<7*86400000?x:null;
+}
+function pendingInputs(e,index,entries){
+  const saved=draftSets(state,e,week()).length;
+  const live=liveEntryKey(e,saved),log=logEntryKey(e,false),edit=logEntryKey(e,true);
+  if(!entries?.[live]&&!entries?.[log]&&!entries?.[edit])return [];
+  const editing=!!records(state,e.id,week()).current;
+  const links=[];
+  function add(key,action,label){
+    const entry=restorableEntry(entries,key);
+    if(entry)links.push({key,time:entry.time,button:btn(action+':'+index,label,'toolbtn',label+' · '+e.name)});
+  }
+  if(!saved)add(editing?edit:log,'log',editing?'Resume edit':'Resume lift');
+  if(!editing)add(live,'train','Resume set '+(saved+1));
+  return links.sort((a,b)=>b.time-a.time);
+}
+function refreshPendingInputs(){
+  if(page!=='workout')return;
+  const entries=localList(entryKey,{});
+  if(!Object.keys(entries).some(k=>/^(log|set)-/.test(k))){
+    main.querySelectorAll('.pending-inputs').forEach(el=>el.remove());
+    return;
+  }
+  const list=session();
+  main.querySelectorAll('.lift[data-index]').forEach(row=>{
+    const index=+row.dataset.index,e=list[index];
+    const old=row.querySelector('.pending-inputs');
+    const links=e?pendingInputs(e,index,entries):[];
+    if(!links.length){old?.remove();return;}
+    const keys=links.map(x=>x.key).join('|');
+    if(old?.dataset.links===keys)return;
+    const box=document.createElement('div');
+    box.className='pending-inputs';
+    box.dataset.links=keys;
+    box.innerHTML='<small>Unsubmitted</small>'+links.map(x=>x.button).join('');
+    if(old)old.replaceWith(box);else row.querySelector('.set-grid')?.before(box);
+  });
+}
 function rememberForm(id) {
   const form=dialog.querySelector('form');
   form.dataset.unsent=id;
-  const saved=localList(entryKey,{})[id];
+  const saved=restorableEntry(localList(entryKey,{}),id);
   const fields=[...form.elements].filter(el=>el.name&&!['file','hidden','password','submit'].includes(el.type));
-  if(saved&&Date.now()-saved.time<7*86400000){
+  if(saved){
     for(const el of fields)if(Object.hasOwn(saved.data,el.name)) {
       if(el.type==='checkbox')el.checked=!!saved.data[el.name];else el.value=saved.data[el.name];
     }

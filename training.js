@@ -156,8 +156,7 @@ function bindLiftSwitch(e,index,entryStored){
     const order=queueIndices(list).filter(j=>!records(state,list[j].id,week()).current);
     const choices=order.map(j=>{
       const x=list[j],saved=draftSets(state,x,week()).length;
-      const current=x.id===e.id,entry=drafts[liveEntryKey(x,saved)];
-      const pending=entry&&Date.now()-entry.time<7*86400000;
+      const current=x.id===e.id,pending=restorableEntry(drafts,liveEntryKey(x,saved));
       const tags=[current?'Here':'',saved+'/'+x.sets+' saved',pending?'Draft':'',later.includes(x.id)?'Later':'',
         state.pairs?.[x.id]?'Superset':prefs.circuits?.[active]?.includes(x.id)?'Circuit':'',!planned.includes(j)?'Outside time plan':''];
       const info=pending?'Resume unsubmitted set '+(saved+1):nextSetPreview(x);

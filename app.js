@@ -210,7 +210,7 @@ function render() {
   main.innerHTML = (storageOK?'':'<p class="warning">Browser storage unavailable. Changes are temporary. Export your log in Settings before closing.</p>') +
     (page==='workout'?dashboard():page==='program'?program():page==='insights'?insightsPage():page==='nutrition'?nutritionPage():progressPage());
   if(page==='nutrition') weighSummary();
-  refreshDashboard();displayRelease();
+  refreshDashboard();refreshPendingInputs();displayRelease();
 }
 function modal(title, body, onSave) {
   forgetScreen();stopSplit();dialog.classList.remove('floor-mode',"one-hand","immersive","focused");dialog.ontouchstart=dialog.ontouchend=null;
@@ -295,7 +295,7 @@ function logDialog(e,shortcut='') {
   // Populate newly visible fields before the bubbling input event saves them.
   $('#vary').oninput=()=>toggle();
   $('#vary').onchange=toggle;
-  rememberScreen('log',e);rememberForm('log-'+(pairFactor(e)===2?'pair-':'')+(prefs.pounds?'lb-':'')+detailId(e)+'-'+(current?'edit':'new'));
+  rememberScreen('log',e);rememberForm(logEntryKey(e,!!current));
   if(reusable)bindQuickRepeat(e,reusable,toggle);
   if(plan)bindActualSets(e,plan,toggle,shortcut);
   if (mixed&&!shortcut) $('input[name="kg0"]').focus();
@@ -526,6 +526,38 @@ function tick() {
   $('#timer').classList.toggle('timing',timerUsed);
   updateRest(time);
 }
+function hitLift(i,confirmed=''){
+  const e=session()[i];
+  if(!e||records(state,e.id,week()).current||draftSets(state,e,week()).length)return;
+  const target=targetFor(e,records(state,e.id,week()).previous);
+  if(!target||target.manual)return logDialog(e);
+  const pending=pendingInputs(e,i,localList(entryKey,{}));
+  if(pending.length){
+    const version=JSON.stringify([detailId(e),target,pending.map(x=>[x.key,x.time])]);
+    if(confirmed!==version){
+      modal('Unsubmitted entry',`<p>${esc(e.name)} · Week ${week()}</p>
+        <p>Resume your draft to save what you actually lifted.</p>
+        <div class="pending-inputs">${pending.map(x=>x.button).join('')}</div>
+        <p class="tip">Target · ${esc(targetText(e,target))}</p>
+        <p>Logging the target skips your draft. Undo the log to return to it.</p>
+        ${btn('use-target','Log target instead','secondary wide')}`);
+      const form=dialog.querySelector('form');
+      form.querySelector('[data-action=use-target]').onclick=event=>{
+        event.stopPropagation();
+        if(!dialog.open||!form.isConnected||$('#privacy-screen'))return;
+        if($('#rf-conflict')||!currentStorage([key,coachKey])||session()[i]?.id!==e.id||!pendingInputs(e,i,localList(entryKey,{})).length)
+          return $('#error').textContent='Entry changed. Reopen the workout to check it.';
+        hitLift(i,version);
+      };
+      return;
+    }
+  }
+  const before=structuredClone(state);
+  logResult(state,e,day(),week(),target.parts?.map(x=>x.kg)??Array(e.sets).fill(target.kg),target.parts?.map(x=>x.reps)??Array(e.sets).fill(target.reps));
+  if(target.parts?.[0]?.side)records(state,e.id,week()).current.methods=target.parts.map(p=>p.side);
+  pulse();afterLift(e,false);celebrateSet(e);
+  return save(recordMessage(e)||'Target logged',before);
+}
 function timerDialog() {
   modal('Rest timer',`<div id="clock"></div>
   <div class="presets">${[60,90,120,180].map(n=>btn('duration:'+n,n+'s',duration===n?'active':'')).join('')}</div>
@@ -671,16 +703,7 @@ document.addEventListener('click',event=>{
     case 'day':
       position()[1]=i; page='workout'; save(); return window.scrollTo(0,0);
     case 'log': return logDialog(e);
-    case 'hit': {
-      if(!e||records(state,e.id,week()).current||draftSets(state,e,week()).length)return;
-      const target=targetFor(e,records(state,e.id,week()).previous);
-      if(!target||target.manual) return logDialog(e);
-      const before=structuredClone(state);
-      logResult(state,e,day(),week(),target.parts?.map(x=>x.kg)??Array(e.sets).fill(target.kg),target.parts?.map(x=>x.reps)??Array(e.sets).fill(target.reps));
-      if(target.parts?.[0]?.side)records(state,e.id,week()).current.methods=target.parts.map(p=>p.side);
-      pulse();afterLift(e,false);celebrateSet(e);
-      return save(recordMessage(e)||'Target logged',before);
-    }
+    case 'hit':return hitLift(i);
     case 'more': return options(e,i);
     case 'add': return accessory(e);
     case 'abs': return accessory(session().find(x=>x.name==='Standing Calf Raise'),true);
@@ -718,7 +741,9 @@ main.addEventListener('change',event=>{
   if(event.target.id==='diary-date'&&event.target.value&&event.target.checkValidity()) {diaryDate=event.target.value;render();}
   if(event.target.id==='filter') { filter=event.target.value; render(); }
 });
-dialog.addEventListener('close',()=>{if(!dialog.open)quickTracking=false;if(pendingHealth)setTimeout(receiveHealth,0);});
+dialog.addEventListener('close',()=>{if(!dialog.open){quickTracking=false;refreshPendingInputs();}if(pendingHealth)setTimeout(receiveHealth,0);});
+window.addEventListener('storage',event=>{if(event.key===entryKey||event.key===null)refreshPendingInputs();});
+window.addEventListener('pageshow',event=>{if(event.persisted)refreshPendingInputs();});
 dialog.addEventListener('click',event=>{
   if(event.target===dialog && !dialog.matches(':hover')&&(!prefs.guardTaps||!trackingLift))dialog.close();
 });

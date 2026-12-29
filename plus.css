@@ -173,6 +173,10 @@ dialog .timed-row{background:var(--bg)}
 #actual-sets .textbutton{min-height:44px}
 .setlist input[data-goal]{scroll-margin-block:95px}
 .setlist input[data-goal]:placeholder-shown{border-color:var(--orange)}
+.pending-inputs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;grid-column:1/-1;flex:0 0 100%;min-width:0}
+.pending-inputs small{color:var(--muted);font-size:12px}
+.pending-inputs .toolbtn{flex:1 1 116px;min-height:44px;padding:6px;font-size:13px;color:var(--orange)}
+@media(max-width:370px){.pending-inputs small:not(:nth-last-child(2)){flex:0 0 100%}}
 .lift .set-grid{container-type:inline-size}
 .set-comparison{table-layout:fixed;line-height:1.45}
 .set-comparison caption{color:var(--muted);text-align:left;padding:6px 3px 10px;font-size:13px}
