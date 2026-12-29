@@ -94,8 +94,18 @@ function trainingReview(){
     ${btn('scorecard','Monthly scorecard','secondary wide')+btn('sleep-report','Recovery comparisons','secondary wide')}`,f=>{prefs.reviewSpan=+f.get('span');storePrefs();trainingReview();});
 }
 const suggestions=['Cable fly','Lateral raise','Rope pushdown','Cable row','Hammer curl','Leg extension','Seated leg curl','Standing calf raise','Cable crunch'];
+function liftPlace(e,w=week()){
+  const d=+e.slot[2],where='Day '+(d+1)+' · '+nameOfDay(d);
+  if(!e.from)return where;
+  const parent=x=>!x.from&&x.slot===e.slot;
+  const active=session(d,w).find(parent);
+  const name=active?.name||workout({...state,revisions:[]},d,w).find(parent)?.name;
+  return [where,name?name+(active?'':' (paused)'):'',state.links?.[e.id]?'Linked':''].filter(Boolean).join(' · ');
+}
 function accessoryLab(){
-  const list=rankLifts().filter(x=>x.e.from&&x.e.until!==x.e.from+1),gaps=deficitList();
+  const list=futureLifts(week()).filter(e=>e.from&&e.until!==e.from+1).map(e=>({
+    ...recentComparison(e),place:liftPlace(e),next:followingWeek(e)
+  })),gaps=deficitList();
   const upcoming=upcomingAdditions().length;
   const mins=finishTime()?Math.max(0,(finishTime()-Date.now())/60000):prefs.limits[clockId()]||30;
   const spare=minutePlan(mins).left;
@@ -107,11 +117,35 @@ function accessoryLab(){
       ${btn('upcoming-accessories','Upcoming accessories'+(upcoming?' · '+upcoming:''),'secondary wide')}
       ${btn('accessory-groups','Reusable accessory groups','secondary wide')}
       ${btn('past-accessories','Bring back a past accessory','secondary wide')}
+    <h3 class="spaced">Recurring accessories · Week ${week()}</h3>
+    ${list.length>1?'<input id="recurring-filter" type="search" maxlength="80" placeholder="Lift, day or main exercise" aria-label="Filter recurring accessories"><p id="recurring-count" role="status" class="hint"></p>':''}
+    <div id="recurring-list">${list.map(({e,place,next,flat,falling,change,reason},j)=>{
+      const gap=gaps.find(x=>x.i===e.muscle);
+      const advice=next.lift?.id!==e.id?'':falling||flat?'Try '+(accessoryKey(e.name)===accessoryKey(suggestions[e.muscle])?'another '+muscles[e.muscle]+' variation':suggestions[e.muscle]):gap&&change>0&&next.lift.sets<10?'Consider one more set toward your target.':'';
+      const history=[change!=null?change+'% score change':'',reason,advice].filter(Boolean).join(' · ');
+      return '<div class="plan-item"><small>'+esc(place)+'</small><h3>'+esc(e.name)+'</h3>'+
+        '<strong>'+esc(next.text)+'</strong>'+(next.why?'<p>'+esc(next.why)+'</p>':'')+(history?'<p class="hint">'+esc(history)+'</p>':'')+
+        '<div class="feature-grid">'+btn('cycle:'+j,'Progression & cycle','toolbtn')+btn('sets-plan:'+j,'Review sets or pause','toolbtn')+'</div></div>';
+    }).join('')||'<p>No recurring accessories on this week’s schedule.</p>'}</div>
+    ${btn('week-preview','Preview next week','secondary wide')}
+    <h3 class="spaced">Ideas for ${esc(nameOfDay(day()))}</h3>
     ${candidates.map((x,i)=>'<div class="plan-item"><b>'+suggestions[x.i]+'</b><p>'+x.name+' · '+(x.gap?x.gap.goal-x.gap.sets+' sets below goal':'Optional')+' · '+x.sets+' sets · '+x.cost+' min · '+(x.cost<=spare?'fits today':'plan for later')+'</p>'+btn('suggest:'+i,'Review addition','secondary wide')+'</div>').join('')}
-    <h3>Recurring accessories</h3>${list.map(({e,flat,falling,change,latest,reason},j)=>{
-      const gap=gaps.find(x=>x.i===e.muscle),t=targetFor(e,latest,week()+1);
-      return '<div class="plan-item"><b>'+esc(e.name)+'</b><p>'+(change==null?'Build a baseline':change+'% change')+' · '+(reason?esc(reason)+' · ':'')+(falling||flat?'Try '+(e.name===suggestions[e.muscle]?'another '+muscles[e.muscle]+' variation':suggestions[e.muscle]):gap&&change>0&&e.sets<10?'Consider one more set toward your target.':t?'Next · '+targetText(e,t):'Log your first set.')+'</p>'+btn('cycle:'+j,'Progression & cycle','secondary wide')+btn('sets-plan:'+j,'Review sets or pause','secondary wide')+'</div>';
-    }).join('')||'<p>Add your first accessory to start comparing results.</p>'}${btn('growth','Personal muscle targets','secondary wide')}`);
+    ${btn('growth','Personal muscle targets','secondary wide')}`);
+  const filter=$('#recurring-filter');
+  if(filter){
+    const cards=[...dialog.querySelectorAll('#recurring-list .plan-item')];
+    const labels=list.map(({e,place})=>toolWords(e.name+' '+place).join(' '));
+    filter.oninput=()=>{
+      const words=toolWords(filter.value);
+      let count=0;
+      cards.forEach((card,i)=>{
+        card.hidden=!words.every(word=>labels[i].includes(word));
+        if(!card.hidden)count++;
+      });
+      $('#recurring-count').textContent=count?count+' of '+list.length+' accessories':'No matches. Try a lift name or day.';
+    };
+    filter.oninput();
+  }
   candidates.forEach((x,i)=>$('[data-action="suggest:'+i+'"]').onclick=()=>{
     const parent=session().find(e=>!e.from&&e.muscle===x.i)||session().find(e=>!e.from);
     accessory(parent,false,null,{name:suggestions[x.i],muscle:x.i,sets:x.sets});

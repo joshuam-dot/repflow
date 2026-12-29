@@ -37,6 +37,11 @@ function musclePlan(){
     });
   };
 }
+function plannedAdvice(e){
+  const w=week()+1,view=forecastLift(e,w);
+  const text=['Week '+w,view.status,view.label].filter(Boolean).join(' · ');
+  return {...view,text,why:view.current?'':view.target?.why||''};
+}
 function coachDesk(){
   const rows=futureLifts(week()).map(e=>{
     const logs=recentLoads(e.id,week()+1).filter(r=>sameMachine(e,r)&&!r.loadMode),last=logs.at(-1);
@@ -47,24 +52,51 @@ function coachDesk(){
   });
   const sorted=rows.filter(x=>x.change!=null).sort((a,b)=>b.change-a.change);
   const options=['Why am I stuck?','Biggest improvements','Where am I struggling?','Priorities for next week','Which accessories could I rotate?','How did my cut go?','How close are my goals?'];
-  const line=(x,t)=>'<div class="plan-item"><b>'+esc(x.e.name)+'</b><p>'+esc(t)+'</p></div>';
+  const line=(x,t,w=week())=>'<div class="plan-item"><small>'+esc(liftPlace(x.e,w))+'</small><h3>'+esc(x.e.name)+'</h3><p>'+esc(t)+'</p></div>';
+  const next=futureLifts(week()+1);
+  const priorities=()=>{
+    const previous=new Map(rows.map(x=>[x.e.id,x]));
+    return next.map(e=>{
+      const prior=previous.get(e.id),view=plannedAdvice(e);
+      return {e,view,misses:prior?.misses||0,flat:!!prior?.flat};
+    }).filter(({view})=>!view.current&&(view.target||view.last||view.scheduled||view.draft.length))
+      .sort((a,b)=>b.misses-a.misses||Number(b.flat)-Number(a.flat)).slice(0,4)
+      .map(x=>line(x,[x.view.text,x.view.why].filter(Boolean).join(' · '),week()+1));
+  };
   function answer(i){
     const results=[
       ()=>rows.filter(x=>x.flat||x.last?.hold).map(x=>line(x,x.last.hold?'You chose to repeat the latest effort.':'Three weeks at the same weight and total reps. Check the smallest available step or review a variation in lift options.')),
       ()=>sorted.filter(x=>x.change>0).slice(0,5).map(x=>line(x,'+'+displayLoad(x.change)+' '+unit()+' on your heaviest completed set versus the previous log.')),
       ()=>rows.filter(x=>x.misses).sort((a,b)=>b.misses-a.misses).map(x=>line(x,x.misses+' of the last '+Math.min(x.logs.length,4)+' logs included a miss or reps below '+x.e.low+'. Check your actual set totals.')),
-      ()=>rows.filter(x=>x.last).sort((a,b)=>b.misses-a.misses||Number(b.flat)-Number(a.flat)).slice(0,4).map(x=>{
-        const t=targetFor(x.e,x.last,week()+1);return line(x,(t?.manual?'Check manually · ':'')+targetText(x.e,t)+' · '+(t?.why||'Choose a first load'));
-      }),
-      ()=>rows.filter(x=>x.e.from&&(x.flat||x.misses)).map(x=>line(x,'Review a one-day swap with '+(rows.find(y=>y.e.id!==x.e.id&&y.e.muscle===x.e.muscle)?.e.name||'another '+muscles[x.e.muscle]+' exercise')+'. Your regular accessory returns next week.')),
+      priorities,
+      ()=>rows.filter(x=>x.e.from&&(x.flat||x.misses)&&next.some(e=>e.id===x.e.id)).map(x=>line(x,'Review a one-day swap with '+(rows.find(y=>accessoryKey(y.e.name)!==accessoryKey(x.e.name)&&y.e.muscle===x.e.muscle)?.e.name||'another '+muscles[x.e.muscle]+' exercise')+'. Your regular accessory returns next week.')),
       ()=>rows.filter(x=>x.cut.length>1).map(x=>line(x,'Cutting · '+weightText(topWeight(x.cut[0]))+' → '+weightText(topWeight(x.cut.at(-1)))+' across '+x.cut.length+' tagged logs.')),
       ()=>rows.filter(x=>state.goals?.[x.e.id]).map(x=>line(x,goalForecast(x.e.id,state.goals[x.e.id])))
     ][i]();
-    $('#coach-output').innerHTML='<h3>'+options[i]+'</h3>'+(results.join('')||'<p>'+['No three-week plateau or held lift recorded.','Log the same lift twice to compare increases.','No recorded misses in recent logs.','Log your first working sets to get next-week priorities.','No recurring accessory shows a recent miss or plateau.','Tag at least two training dates as Cutting in Nutrition.','Add a strength goal from the lift menu.'][i]+'</p>');
+    $('#coach-output').innerHTML='<h3>'+options[i]+'</h3>'+(results.join('')||'<p>'+['No three-week plateau or held lift recorded.','Log the same lift twice to compare increases.','No recorded misses in recent logs.','No outstanding targets yet. Preview the full plan or log your first working sets.','No recurring accessory shows a recent miss or plateau.','Tag at least two training dates as Cutting in Nutrition.','Add a strength goal from the lift menu.'][i]+'</p>')+(i===3?btn('week-preview','Preview next week','secondary wide'):'');
   }
-  modal('Repflow Coach','<p>Based on your local logs for this plan through week '+week()+'. Try a lift name, sleep, splits, pantry, protein for R100 or a time in minutes. Suggestions never change the plan.</p><label>Ask about your training<input id="coach-input" placeholder="What fits in 35 minutes?"></label><div class="pin-strip">'+options.map((t,i)=>btn('ask:'+i,t,'toolbtn')).join('')+'</div><div id="coach-output"></div>'+btn('muscle-plan','Review weekly muscle targets','secondary wide'),()=>localQuestion($('#coach-input').value)||answer(topic()));
-  const topic=()=>{const q=$('#coach-input').value.toLowerCase();return Math.max(0,[/stall|stuck|plateau/,/improv|gain|strong/,/miss|strug|weak/,/next|priorit/,/access|replac|rotat/,/cut/,/goal/].findIndex(r=>r.test(q)));};
-  $('#coach-input').oninput=()=>localQuestion($('#coach-input').value)||answer(topic());dialog.querySelectorAll('[data-action^="ask:"]').forEach((b,i)=>b.onclick=()=>answer(i));answer(3);
+  const movements=rows.map(({e})=>({e,w:week()}));
+  for(const e of next)if(!rows.some(x=>x.e.id===e.id))movements.push({e,w:week()+1});
+  function respond(){
+    const value=input.value.trim();
+    if(!value){
+      prompts.after(output);
+      return answer(3);
+    }
+    if(prompts.previousElementSibling!==output)prompts.before(output);
+    if(localQuestion(value,movements))return;
+    const i=topic();
+    if(i>=0)return answer(i);
+    output.innerHTML='<p>Try a lift name from this week or next week, or choose a question below.</p>';
+  }
+  modal('Repflow Coach','<p>Using your local logs and schedule. Try a lift name with a day number, sleep, splits, pantry, protein for R100 or a time in minutes. Suggestions never change the plan.</p><label>Ask about your training<input id="coach-input" placeholder="What fits in 35 minutes?"></label><div class="pin-strip">'+options.map((t,i)=>btn('ask:'+i,t,'toolbtn')).join('')+'</div><div id="coach-output"></div>'+btn('muscle-plan','Review weekly muscle targets','secondary wide'),respond);
+  const input=$('#coach-input'),output=$('#coach-output'),prompts=output.previousElementSibling;
+  const topic=()=>[/stall|stuck|plateau/,/improv|gain|strong/,/miss|strug|weak/,/next|priorit/,/access|replac|rotat/,/cut/,/goal/].findIndex(r=>r.test(input.value.toLowerCase()));
+  input.oninput=respond;
+  prompts.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{
+    input.value='';prompts.before(output);answer(i);output.scrollIntoView({block:'start'});
+  });
+  answer(3);
 }
 async function bodyPlus(){
   const measurements=await journalStore('measurements','getAll');

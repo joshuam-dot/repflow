@@ -203,6 +203,11 @@ button.follow-week{display:block;text-align:left;line-height:1.5;font-size:14px;
 .follow-week small{display:flex;align-items:center;gap:2px;margin-top:5px;font-size:13px;font-weight:650}
 #toast{overflow-wrap:anywhere}
 #toast.undoable button{flex-shrink:0}
+#dialog :is(#coach-output,#recurring-list) .plan-item small{color:var(--muted);font-size:13px;line-height:1.5}
+#dialog :is(#coach-output,#recurring-list) .plan-item h3{margin:5px 0 8px}
+#dialog :is(#coach-output,#recurring-list) .plan-item strong{display:block;font-size:14px;color:var(--orange);line-height:1.5}
+#recurring-list .feature-grid{margin-bottom:0}
+#recurring-list .feature-grid button{min-height:48px}
 .rf-light #toast:not(.record-toast) button{color:#ffb390}
 .set-comparison caption{color:var(--muted);text-align:left;padding:6px 3px 10px;font-size:13px}
 .set-comparison th:first-child{width:38px}
